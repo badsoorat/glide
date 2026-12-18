@@ -22,7 +22,7 @@
 > - **Free hands-free.** Turn on *Hands-free* in the menu and start a sentence with "Glide": *"Glide, open Safari."* Speech is turned into text on this Mac; anything that does not start with "Glide" is dropped there and never sent (`src/freefall/audio/handsfree.py`). Needs a speech model from Settings > Voice (Whisper Small works today).
 > - **Private updates.** `make release` builds, signs and publishes a new version to the private repo; Check for Updates in the app installs it (`scripts/release.sh`).
 >
-> Glide is built on [Freefall](https://github.com/walidboulanouar/freefall), MIT License, Copyright (c) 2026 Freefall contributors (see `LICENSE`).
+> Glide is built on [Freefall](https://github.com/walidboulanouar/freefall), MIT License, Copyright (c) 2026 Freefall contributors. Glide's changes: Copyright (c) 2026 badsoorat, also MIT (see `LICENSE`).
 
 <p align="center">
   <img src="assets/freefall-hook-talk-small.gif" alt="Glide in motion: you say what you want, and the Glide companion flies to the right spot on screen and does it." width="420">

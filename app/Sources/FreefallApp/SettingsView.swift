@@ -576,7 +576,7 @@ struct SettingsView: View {
             }
             Section(header: FormHeader("Credits")) {
                 // Required by the MIT License of the project Glide is built on.
-                Text("Glide is built on Freefall, open-source software under the MIT License. Copyright (c) 2026 Freefall contributors. The full license ships inside the app (Contents/Resources/LICENSE.txt).")
+                Text("Glide is built on Freefall, open-source software under the MIT License. Copyright (c) 2026 Freefall contributors. Glide's changes: Copyright (c) 2026 badsoorat, under the same MIT License. The full license ships inside the app (Contents/Resources/LICENSE.txt).")
                     .font(T.callout).foregroundStyle(P.ink2)
             }
             Section(header: FormHeader("Something not working?")) {
