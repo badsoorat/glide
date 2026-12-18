@@ -347,6 +347,10 @@ final class AppState: ObservableObject {
         }
     }
     @Published var liveProvider: String { didSet { defaults.set(liveProvider, forKey: "liveProvider") } }
+    /// Hands-free's wake word, set in Settings > Voice. Used from the next time hands-free starts.
+    @Published var wakeWord: String { didSet { defaults.set(wakeWord, forKey: "wakeWord") } }
+    /// What hands-free listens for, as people read it ("Glide").
+    var wakeName: String { LiveProviders.displayWakeWord(wakeWord) }
     /// One line about the brain: who runs it, or what went wrong, in plain words.
     @Published var brainNote: String?
     /// "Use my ChatGPT plan": is the user's Codex CLI there and signed in (category only).
@@ -508,6 +512,7 @@ final class AppState: ObservableObject {
         consent = Disclosure.Consent()
         speechModel = LocalSpeechModel.named(d.string(forKey: "speechModel"))?.id ?? ""
         liveProvider = LiveProviders.forApp(d.string(forKey: "liveProvider"))
+        wakeWord = LiveProviders.cleanWakeWord(d.string(forKey: "wakeWord"))
         autoStartBrain = d.object(forKey: "autoStartBrain") as? Bool ?? true
         updateDaily = d.bool(forKey: "updateDailyCheck")  // off unless turned on
         voiceLocal = d.bool(forKey: "voiceLocal")
@@ -982,7 +987,7 @@ final class AppState: ObservableObject {
             // (hands-free is the other way round: it needs the voice on this Mac).
             let local = self.voiceKeptLocal || self.voiceStaysLocal
             if self.live && (LiveProviders.isHandsFree(self.liveProvider) ? local : !local) {
-                s.startLive(provider: LiveProviders.forApp(self.liveProvider))
+                s.startLive(provider: LiveProviders.start(self.liveProvider, wakeWord: self.wakeWord))
             } else if self.live {
                 self.endLive(notify: false)
             }
@@ -1337,7 +1342,7 @@ final class AppState: ObservableObject {
         }
         live = true
         liveDetail = "Starting"
-        if let session, status == .connected { session.startLive(provider: LiveProviders.forApp(liveProvider)) } else if status != .connecting { connect() }
+        if let session, status == .connected { session.startLive(provider: LiveProviders.start(liveProvider, wakeWord: wakeWord)) } else if status != .connecting { connect() }
         overlay.model.set(state: .listening)
     }
 

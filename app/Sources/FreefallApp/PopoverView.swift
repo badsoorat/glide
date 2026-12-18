@@ -238,7 +238,7 @@ struct PopoverView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(handsFree ? "Hands-free" : "Live").font(T.label).foregroundStyle(P.ink)
                 Text(handsFree
-                     ? (state.live ? "Listening for \u{201C}Glide, \u{2026}\u{201D}" : "Say \u{201C}Glide, \u{2026}\u{201D} instead of holding keys")
+                     ? (state.live ? "Listening for \u{201C}\(state.wakeName), \u{2026}\u{201D}" : "Say \u{201C}\(state.wakeName), \u{2026}\u{201D} instead of holding keys")
                      : (state.live ? (state.liveDetail ?? "Listening and watching") : "Talk while it watches and acts"))
                     .font(T.caption).foregroundStyle(P.ink2).lineLimit(1)
             }

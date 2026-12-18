@@ -1446,7 +1446,7 @@ class Session:
                 raise LiveStartError(str(exc)) from None
         if split_spec(spec)[0] == "handsfree":
             # Glide's free Live: wake word + speech-to-text on this Mac (audio/handsfree.py).
-            await self.handsfree_start()
+            await self.handsfree_start(split_spec(spec)[1])
             return
         if voice_stays_local(cfg) and split_spec(spec)[0] != "fake":
             # Live streams the microphone to its model; "voice stays on this
@@ -1514,7 +1514,7 @@ class Session:
         if not self.turn_busy():
             await self.label("Listening")
 
-    async def handsfree_start(self):
+    async def handsfree_start(self, wake: str = ""):
         """Hands-free: the open microphone stays on this Mac. Only a sentence
         that starts with "Glide" becomes a task; everything else is dropped
         after on-device speech-to-text. Refused without a local speech model,
@@ -1541,7 +1541,7 @@ class Session:
             if not self.turn_busy():
                 await self.label("Yes?")
 
-        hf = HandsFree(stt.transcribe, on_request, on_stop, on_wake)
+        hf = HandsFree(stt.transcribe, on_request, on_stop, on_wake, wake=wake)  # "handsfree:<wake word>"
         await hf.start()
         self.live = hf
         self.drop_audio()

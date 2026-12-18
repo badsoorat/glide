@@ -8,8 +8,9 @@ on, the same way it does for Live mode. Here:
 2. Each utterance is transcribed by a speech model the brain runs on this Mac
    (Parakeet, Canary, Whisper) or the loopback Whisper server. A hosted
    speech service is never used: hands-free refuses to start without a local one.
-3. The transcript must start with the wake word, "Glide" ("Hey Glide",
-   "OK Glide" too). Anything else is dropped at once: not planned, not logged,
+3. The transcript must start with the wake word: "Glide" by default, or the
+   name set in Settings > Voice ("Hey Glide", "OK Glide" too; a one-letter
+   slip of the speech model still counts). Anything else is dropped at once: not planned, not logged,
    not sent anywhere. Saying only "Glide" opens a short window in which the
    next sentence counts without the wake word.
 4. What follows the wake word becomes a task, exactly like push to talk:
@@ -31,26 +32,55 @@ from .utterance import clean_transcript, heard_speech, is_stop
 from .vad import EnergyVAD
 
 RATE = 24000
-WAKE_WORDS = ("glide", "glyde", "glied", "glyd")  # what on-device models write for "Glide"
-FOLLOW_UP_S = 8.0  # after a bare "Glide", the next sentence needs no wake word
+DEFAULT_WAKE = "glide"
+# How on-device models sometimes write a wake word; checked besides near misses.
+KNOWN_SPELLINGS = {"glide": ("glyde", "glied", "glyd")}
+FOLLOW_UP_S = 8.0  # after a bare wake word, the next sentence needs no wake word
 MAX_PENDING = 3  # utterances waiting for speech-to-text; older ones are dropped
 
-_WAKE = re.compile(
-    r"^\W*(?:(?:hey|hay|he|hi|ok|okay|o\.k\.)\W+)?(?:" + "|".join(WAKE_WORDS) + r")\b[\W_]*(.*)$",
-    re.IGNORECASE | re.DOTALL,
-)
+_PREFIX = re.compile(r"^\W*(?:(?:hey|hay|he|hi|ok|okay|o\.k\.)\W+)?", re.IGNORECASE)
+_FIRST = re.compile(r"([^\W\d_][\w'-]*)[\W_]*(.*)$", re.DOTALL)
+_WAKE_OK = re.compile(r"[a-z][a-z'-]{1,23}")
 
 
-def match_wake(text: str, armed: bool = False) -> str | None:
+def clean_wake_word(word: str | None) -> str:
+    """The wake word as one lowercase word (2 to 24 letters), else the default."""
+    w = (word or "").strip().lower()
+    return w if _WAKE_OK.fullmatch(w) else DEFAULT_WAKE
+
+
+def _one_edit(a: str, b: str) -> bool:
+    """a and b differ by exactly one letter added, removed or changed."""
+    if a == b or abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) > len(b):
+        a, b = b, a
+    i = 0
+    while i < len(a) and a[i] == b[i]:
+        i += 1
+    return a[i + (len(a) == len(b)) :] == b[i + 1 :]
+
+
+def is_wake(token: str, wake: str = DEFAULT_WAKE) -> bool:
+    """Whether a transcribed word is the wake word: exact, a known spelling,
+    or (for words of 5+ letters) one letter off with the same first two
+    letters, so speech-to-text slips still count but "guide" is not "glide"."""
+    t = token.lower().strip("'-")
+    if t == wake or t in KNOWN_SPELLINGS.get(wake, ()):
+        return True
+    return len(wake) >= 5 and t[:2] == wake[:2] and _one_edit(t, wake)
+
+
+def match_wake(text: str, armed: bool = False, wake: str = DEFAULT_WAKE) -> str | None:
     """The request after the wake word: "" for the wake word alone, None when
-    the sentence is not for Glide. `armed`: a bare wake word came just before,
+    the sentence is not for us. `armed`: a bare wake word came just before,
     so the whole sentence is the request."""
     t = clean_transcript(text)
     if not t:
         return None
-    m = _WAKE.match(t)
-    if m:
-        return m.group(1).strip(" ,.!?;:")
+    m = _FIRST.match(_PREFIX.sub("", t, count=1))
+    if m and is_wake(m.group(1), wake):
+        return m.group(2).strip(" ,.!?;:")
     return t if armed else None
 
 
@@ -71,6 +101,7 @@ class HandsFree:
         on_stop: Callable[[], Awaitable[None]],
         on_wake: Callable[[], Awaitable[None]] | None = None,
         *,
+        wake: str = DEFAULT_WAKE,
         clock: Callable[[], float] = time.monotonic,
         vad: EnergyVAD | None = None,
     ):
@@ -78,6 +109,7 @@ class HandsFree:
         self.on_request = on_request
         self.on_stop = on_stop
         self.on_wake = on_wake
+        self.wake = clean_wake_word(wake)
         self.clock = clock
         self.vad = vad or EnergyVAD(rate=RATE)
         self.armed_until = 0.0
@@ -118,7 +150,7 @@ class HandsFree:
         text = await self.transcribe(pcm, RATE)
         self.heard += 1
         armed = self.clock() < self.armed_until
-        request = match_wake(text, armed)
+        request = match_wake(text, armed, self.wake)
         if request is None:
             self.ignored += 1  # not for Glide: dropped here, nothing kept or sent
             return

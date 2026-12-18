@@ -100,3 +100,22 @@ import Testing
         #expect(try wire(LiveStart(speak: false)).contains(#""speak":false"#))
     }
 }
+
+@Suite struct WakeWordTests {
+    @Test func aWordIsKeptLowercase() {
+        #expect(LiveProviders.cleanWakeWord(" Jarvis ") == "jarvis")
+        #expect(LiveProviders.displayWakeWord("jarvis") == "Jarvis")
+    }
+
+    @Test func anythingElseFallsBackToGlide() {
+        for bad in [nil, "", "x", "two words", "R2D2", "émile", String(repeating: "a", count: 25)] as [String?] {
+            #expect(LiveProviders.cleanWakeWord(bad) == "glide")
+        }
+    }
+
+    @Test func handsFreeCarriesTheWakeWordAndCloudDoesNot() {
+        #expect(LiveProviders.start(LiveProviders.handsFree, wakeWord: "Nova") == "handsfree:nova")
+        #expect(LiveProviders.start(LiveProviders.handsFree, wakeWord: "") == "handsfree:glide")
+        #expect(LiveProviders.start(LiveProviders.cloud, wakeWord: "Nova") == LiveProviders.cloud)
+    }
+}

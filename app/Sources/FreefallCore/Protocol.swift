@@ -149,6 +149,28 @@ public enum LiveProviders {
     public static let appDefault = handsFree
     public static let appVendors: Set<String> = ["handsfree", "gemini-live", "gemini", "gemini-duplex", "openai-realtime", "realtime", "openai"]
 
+    public static let defaultWakeWord = "glide"
+
+    /// The wake word as the brain accepts it: one word of 2 to 24 letters,
+    /// lowercase; anything else falls back to "glide" (handsfree.clean_wake_word).
+    public static func cleanWakeWord(_ word: String?) -> String {
+        let w = (word ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let ok = (2...24).contains(w.count) && w.first.map { ("a"..."z").contains($0) } == true
+            && w.allSatisfy { ("a"..."z").contains($0) || $0 == "'" || $0 == "-" }
+        return ok ? w : defaultWakeWord
+    }
+
+    /// The wake word as people read it: "Jarvis".
+    public static func displayWakeWord(_ word: String?) -> String {
+        cleanWakeWord(word).capitalized
+    }
+
+    /// The spec the app starts: hands-free carries the wake word ("handsfree:jarvis").
+    public static func start(_ spec: String?, wakeWord: String?) -> String {
+        let s = forApp(spec)
+        return isHandsFree(s) ? "handsfree:" + cleanWakeWord(wakeWord) : s
+    }
+
     public static func isHandsFree(_ spec: String?) -> Bool {
         spec?.split(separator: ":").first.map { $0.lowercased() == "handsfree" } ?? false
     }

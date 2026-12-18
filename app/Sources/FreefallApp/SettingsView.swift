@@ -373,8 +373,11 @@ struct SettingsView: View {
                     Text("Hands-free on this Mac (free)").tag(LiveProviders.handsFree)
                     Text("Gemini Live (paid, cloud)").tag(LiveProviders.cloud)
                 }
+                if LiveProviders.isHandsFree(LiveProviders.forApp(state.liveProvider)) {
+                    WakeWordField(state: state)
+                }
                 Text(LiveProviders.isHandsFree(LiveProviders.forApp(state.liveProvider))
-                     ? "Turn it on in the menu, then start a sentence with \u{201C}Glide\u{201D}: \u{201C}Glide, open Safari.\u{201D} Speech is turned into text on this Mac by the model picked in Speech recognition; anything that does not start with \u{201C}Glide\u{201D} is dropped there and never sent. Say \u{201C}Glide, stop\u{201D} to stop."
+                     ? "Turn it on in the menu, then start a sentence with \u{201C}\(state.wakeName)\u{201D}: \u{201C}\(state.wakeName), open Safari.\u{201D} Speech is turned into text on this Mac by the model picked in Speech recognition; anything that does not start with \u{201C}\(state.wakeName)\u{201D} is dropped there and never sent. Say \u{201C}\(state.wakeName), stop\u{201D} to stop. A name you rarely say, with two or more syllables, works best."
                      : "Gemini Live streams your voice and the screen to Google while it is on, and Google bills it per minute with your Gemini key.")
                     .font(T.callout).foregroundStyle(P.ink2)
             }
@@ -584,5 +587,31 @@ struct SettingsView: View {
                 Text(DiagnosticReport.contents).font(T.callout).foregroundStyle(P.ink2)
             }
         }
+    }
+}
+
+
+/// Hands-free's wake word: typed here, saved on Return or when the field loses
+/// focus, and used from the next time hands-free starts (it restarts if on).
+struct WakeWordField: View {
+    @ObservedObject var state: AppState
+    @State private var text = ""
+
+    var body: some View {
+        TextField("Wake word", text: $text, prompt: Text("Glide"))
+            .onAppear { text = state.wakeName }
+            .onSubmit(save)
+            .onDisappear(perform: save)
+            .accessibilityHint("One word, such as Glide or Jarvis")
+    }
+
+    private func save() {
+        let w = LiveProviders.cleanWakeWord(text)
+        text = LiveProviders.displayWakeWord(w)
+        guard w != state.wakeWord else { return }
+        let wasOn = state.live
+        if wasOn { state.endLive(notify: false) }
+        state.wakeWord = w
+        if wasOn { state.setLive(true) }
     }
 }

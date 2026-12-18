@@ -50,6 +50,32 @@ def test_wake_word(text, armed, want):
     assert match_wake(text, armed) == want
 
 
+@pytest.mark.parametrize(
+    "text,want",
+    [
+        ("Jarvis, open Mail", "open Mail"),
+        ("hey jarvis scroll down", "scroll down"),
+        ("Jarvas, open Mail", "open Mail"),  # one letter off: a speech-model slip
+        ("Jervis open Mail", None),  # the first two letters must match
+        ("Glide, open Mail", None),  # the default no longer counts
+        ("open Mail", None),
+    ],
+)
+def test_a_custom_wake_word(text, want):
+    assert match_wake(text, False, "jarvis") == want
+
+
+def test_near_misses_of_glide():
+    assert match_wake("Glyde, open Notes") == "open Notes"
+    assert match_wake("Guide me through this") is None  # gu is not gl
+    assert match_wake("Glider pilots fly") == "pilots fly"  # one letter off: counts (rare in speech)
+
+
+@pytest.mark.parametrize("word,want", [("Jarvis", "jarvis"), (" Nova ", "nova"), ("", "glide"), ("two words", "glide"), ("x", "glide"), ("R2D2", "glide")])
+def test_wake_word_is_cleaned(word, want):
+    assert handsfree.clean_wake_word(word) == want
+
+
 def _hf(texts, clock=None):
     said = list(texts)
     got = {"requests": [], "stops": 0, "wakes": 0}
@@ -164,7 +190,7 @@ def test_session_hands_free_turns_a_wake_sentence_into_a_task(monkeypatch):
 
         s.start = start
         await s.live_start("handsfree:glide")
-        assert isinstance(s.live, HandsFree)
+        assert isinstance(s.live, HandsFree) and s.live.wake == "glide"
         await s.live.handle(b"x")
         await s.live_stop()
         return s, started
@@ -173,3 +199,29 @@ def test_session_hands_free_turns_a_wake_sentence_into_a_task(monkeypatch):
     assert started == [("open a new tab", True)]
     on = [c.kwargs for c in s.emit.await_args_list if c.args[0] == "live.state"]
     assert on[0]["on"] is True and on[0]["provider"] == "handsfree" and on[-1]["on"] is False
+
+
+def test_session_takes_the_wake_word_from_the_spec(monkeypatch):
+    async def run():
+        s, _ = local_session()
+        s.emit = AsyncMock()
+        s.cfg.stt = "whisper-local:base"
+
+        class FakeSTT:
+            async def transcribe(self, pcm, rate):
+                return "Jarvis, open Mail"
+
+        monkeypatch.setattr("freefall.server.session.make_stt", lambda spec, cfg: FakeSTT())
+        started = []
+
+        async def start(text, user=False, **kw):
+            started.append(text)
+
+        s.start = start
+        await s.live_start("handsfree:jarvis")
+        wake = s.live.wake
+        await s.live.handle(b"x")
+        await s.live_stop()
+        return wake, started
+
+    assert asyncio.run(run()) == ("jarvis", ["open Mail"])
