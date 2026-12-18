@@ -10,6 +10,7 @@ import Testing
     /// Live asked for and refused: nothing opened, no consent asked.
     func refused(model: String = "", voiceLocal: Bool = false, brain: Bool? = nil) -> (short: String, full: String) {
         let state = onboardingState()
+        state.liveProvider = LiveProviders.cloud  // cloud Live (Glide's default is hands-free)
         state.speechModel = model
         state.voiceLocal = voiceLocal
         state.brainReportsVoiceLocal = brain
@@ -17,6 +18,28 @@ import Testing
         #expect(!state.live && !state.wantsLive && !state.needsDisclosure)
         #expect(state.overlay.model.state == .error && state.answerIsProblem)
         return (state.overlay.model.labelText, state.answer ?? "")
+    }
+
+    /// Glide's hands-free is the other way round: it needs the voice on this Mac.
+    @Test func handsFreeNeedsASpeechModelOnThisMac() {
+        let state = onboardingState()
+        state.liveProvider = LiveProviders.handsFree
+        state.speechModel = ""
+        state.voiceLocal = false
+        state.brainReportsVoiceLocal = nil
+        state.setLive(true)
+        #expect(!state.live && !state.wantsLive)
+        #expect(state.overlay.model.labelText == "Pick a speech model for hands-free")
+        #expect((state.answer ?? "").contains("Settings > Voice > Speech recognition"))
+    }
+
+    @Test func handsFreeIsNotRefusedWithASpeechModel() {
+        let state = onboardingState()
+        state.liveProvider = LiveProviders.handsFree
+        state.speechModel = "whisper:small"
+        state.setLive(true)
+        #expect(state.overlay.model.labelText != "Pick a speech model for hands-free")
+        #expect(!(state.overlay.model.labelText ?? "").contains("Live is off"))
     }
 
     @Test func aSpeechModelIsNamedInsteadOfTheSwitch() {

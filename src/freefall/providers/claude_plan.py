@@ -3,16 +3,16 @@
 PERSONAL BUILD ONLY. This adapter was added for one person's own Mac. Anthropic
 does not let third-party apps offer Claude plan sign-in or route requests
 through Free, Pro, Max or Ultra plan credentials on behalf of their users
-(code.claude.com/docs/en/legal-and-compliance), which is why upstream Freefall
+(code.claude.com/docs/en/legal-and-compliance), which is why the original project
 leaves it out. Running your own, unmodified `claude -p` on your own plan draws
 from that plan's limits. Do not ship or share a build with this provider.
 
 `claude-plan:` (or `claude-plan:<model>`, e.g. `claude-plan:sonnet`) runs the
 Claude Code CLI the user installed and signed in with (`claude auth login`), as
 `claude -p` in stream-json mode. People with a Claude plan can then run
-Freefall without an Anthropic API key.
+Glide without an Anthropic API key.
 
-What Freefall does and does not do here (same boundary as providers/chatgpt.py):
+What Glide does and does not do here (same boundary as providers/chatgpt.py):
 
 - It finds `claude` in the usual install folders, then absolute PATH folders,
   or takes an absolute `claude_bin` / FREEFALL_CLAUDE_BIN; the file and its
@@ -148,7 +148,7 @@ def check_init(msg: dict) -> None:
     tools = msg.get("tools")
     servers = msg.get("mcp_servers")
     if tools is None or servers is None:
-        raise ProviderError("Claude Code did not say which tools it loaded, so Freefall will not use it")
+        raise ProviderError("Claude Code did not say which tools it loaded, so Glide will not use it")
     if tools:
         raise ProviderError(f"Claude Code started with tools ({', '.join(map(str, tools[:5]))}), so the step was stopped")
     if servers:
@@ -397,7 +397,7 @@ class ClaudePlanProvider:
                         "tool_use",
                         "server_tool_use",
                     ):
-                        raise ProviderError("Claude Code tried to use a tool, which Freefall does not allow; the step was stopped")
+                        raise ProviderError("Claude Code tried to use a tool, which Glide does not allow; the step was stopped")
                     elif et == "content_block_delta":
                         delta = ev.get("delta") or {}
                         if delta.get("type") == "text_delta" and isinstance(delta.get("text"), str) and delta["text"]:
@@ -423,7 +423,7 @@ class ClaudePlanProvider:
 
 
 def create(model: str, config: Any) -> ClaudePlanProvider:
-    data_dir = Path(getattr(config, "data_dir", "") or Path.home() / ".freefall").expanduser()
+    data_dir = Path(getattr(config, "data_dir", "") or Path.home() / ".glide").expanduser()
     return ClaudePlanProvider(
         model,
         claude_bin=find_claude(config),

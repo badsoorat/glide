@@ -1,5 +1,5 @@
 #!/usr/bin/env swift
-// Generate Freefall's macOS AppIcon.icns from the brand Drop geometry.
+// Generate Glide's macOS AppIcon.icns from the brand Drop geometry.
 // Usage: swift app/scripts/make_icon.swift [output.icns]
 import AppKit
 import CoreGraphics
@@ -97,7 +97,7 @@ func drawIcon(size px: Int) -> NSBitmapImageRep {
     ctx.setLineWidth(max(1.0, s * 0.008))
     ctx.strokePath()
 
-    // Official Freefall DropShape geometry (28x28 box: tip (3,3), tangent (18.43,7.34), circle (16,16) r=9).
+    // Official Glide DropShape geometry (28x28 box: tip (3,3), tangent (18.43,7.34), circle (16,16) r=9).
     let dropBoxSize = box.width * 0.72
     let dropOrigin = CGPoint(
         x: box.midX - dropBoxSize * 0.50,
@@ -165,7 +165,7 @@ func drawIcon(size px: Int) -> NSBitmapImageRep {
 }
 
 let fm = FileManager.default
-let tmpDir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("Freefall-\(ProcessInfo.processInfo.processIdentifier).iconset")
+let tmpDir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("Glide-\(ProcessInfo.processInfo.processIdentifier).iconset")
 try? fm.removeItem(at: tmpDir)
 try fm.createDirectory(at: tmpDir, withIntermediateDirectories: true)
 

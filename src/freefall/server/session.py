@@ -770,7 +770,7 @@ class Session:
                     self.drop_audio()
                     await self.audio_error(
                         f"Over {MAX_TALK_S} s. Say it in parts.",
-                        f"That push to talk ran past {MAX_TALK_S} s, the most Freefall transcribes at a "
+                        f"That push to talk ran past {MAX_TALK_S} s, the most Glide transcribes at a "
                         "time. Nothing was sent. Say it in shorter parts, or type it.",
                     )
                     return
@@ -1355,7 +1355,7 @@ class Session:
                     raise instant.InstantError(f"Nothing was done: the app stopped sending the screen ({why}).")
                 frame = self.ring.newest() or await self.ring.wait_first()
                 if frame is None:
-                    raise instant.InstantError("No screen frame yet: Freefall needs Screen Recording to act.")
+                    raise instant.InstantError("No screen frame yet: Glide needs Screen Recording to act.")
                 lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
                 await self.publish_tasks()
                 await b.raw(lines)
@@ -1444,6 +1444,10 @@ class Session:
                 log(f"refused live.start: {exc}")
                 await self.emit("live.state", on=False, provider=redact(provider[:256]), error=str(exc))
                 raise LiveStartError(str(exc)) from None
+        if split_spec(spec)[0] == "handsfree":
+            # Glide's free Live: wake word + speech-to-text on this Mac (audio/handsfree.py).
+            await self.handsfree_start()
+            return
         if voice_stays_local(cfg) and split_spec(spec)[0] != "fake":
             # Live streams the microphone to its model; "voice stays on this
             # Mac" (stt = whisper-local) rules that out, so refuse in code.
@@ -1507,6 +1511,42 @@ class Session:
         self.audio_overflow = False
         await self.emit("live.state", on=True, provider=backend.name, fps=backend.max_fps, audio_rate=24000)
         # Listening tells clients to drop pending commands and release held input.
+        if not self.turn_busy():
+            await self.label("Listening")
+
+    async def handsfree_start(self):
+        """Hands-free: the open microphone stays on this Mac. Only a sentence
+        that starts with "Glide" becomes a task; everything else is dropped
+        after on-device speech-to-text. Refused without a local speech model,
+        so the voice is never streamed to a hosted service."""
+        from ..audio.handsfree import HandsFree
+
+        cfg = self.cfg
+        if not voice_stays_local(cfg):
+            err = "Hands-free needs a speech model on this Mac. Pick one in Settings > Voice"
+            await self.emit("live.state", on=False, provider="handsfree", error=err)
+            raise LiveStartError(err)
+        stt = make_stt(cfg.stt, cfg)
+
+        async def on_request(text: str) -> None:
+            if self.guard_tripped():
+                return
+            self.request_pointer = None
+            await self.start(text, user=True)  # spoken by the user, like push to talk
+
+        async def on_stop() -> None:
+            await self.stop()
+
+        async def on_wake() -> None:
+            if not self.turn_busy():
+                await self.label("Yes?")
+
+        hf = HandsFree(stt.transcribe, on_request, on_stop, on_wake)
+        await hf.start()
+        self.live = hf
+        self.drop_audio()
+        self.audio_overflow = False
+        await self.emit("live.state", on=True, provider=hf.name, fps=hf.max_fps, audio_rate=24000)
         if not self.turn_busy():
             await self.label("Listening")
 
@@ -1601,7 +1641,7 @@ class Session:
                 await self.label("Listening")
 
     async def insert_answer(self, text):
-        """Type an answer Freefall gave into the focused field: one `type`
+        """Type an answer Glide gave into the focused field: one `type`
         line through the same path as MCP act (safety gate, current mode,
         client acknowledgement). Runs as the session job so Stop cancels it."""
         if not isinstance(text, str):

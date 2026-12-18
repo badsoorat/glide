@@ -26,8 +26,8 @@ private final class FakeMic: MicrophoneStreaming {
 
 @MainActor
 private func watchState(_ mic: FakeMic) -> AppState {
-    KeychainStore.service = "ai.freefall.listening-watch-tests"
-    let suite = "ai.freefall.app.listening-watch-tests"
+    KeychainStore.service = "com.badsoorat.glide.listening-watch-tests"
+    let suite = "com.badsoorat.glide.listening-watch-tests"
     let store = UserDefaults(suiteName: suite)!
     store.removePersistentDomain(forName: suite)
     let s = AppState(store: store, mic: mic)
@@ -35,6 +35,7 @@ private func watchState(_ mic: FakeMic) -> AppState {
     s.chatgptSignIn = .chatgpt
     s.agentAccounts = [.codex: .signedIn, .claude: .missing, .antigravity: .missing]
     s.speechModel = ""
+    s.liveProvider = LiveProviders.cloud  // these tests are about the cloud Live mic (Glide's default is hands-free)
     s.provider = "OpenAI"
     s.model = "gpt-6-luna"
     s.captureMode = .screen

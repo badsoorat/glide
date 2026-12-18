@@ -71,7 +71,7 @@ FREEFALL_ENVS = {
 MAX_CONFIG_BYTES = 1024 * 1024
 CWD_CONFIG = Path("freefall.toml")
 CONFIG_PATHS = [
-    Path.home() / ".config" / "freefall" / "config.toml",
+    Path.home() / ".config" / "glide" / "config.toml",
     CWD_CONFIG,
 ]
 # A config file in the working directory can ride along with a cloned repo.
@@ -272,7 +272,7 @@ class Config:
     # ChatGPT plan (provider "chatgpt:"): runs the user's own Codex CLI. Off
     # unless that provider is picked. "" = find a trusted `codex` in the usual
     # install folders, then absolute PATH folders; else an absolute path. Never
-    # installed or downloaded by Freefall, and never set by ./freefall.toml.
+    # installed or downloaded by Glide, and never set by ./freefall.toml.
     codex_bin: str = ""
     codex_effort: str = "low"  # reasoning effort per planner turn; "" = the model's default
 
@@ -295,8 +295,8 @@ class Config:
     # storage
     runs_dir: str = "runs"
     log_sessions: bool = False  # serve: write one JSONL timing log per app session to runs_dir
-    data_dir: str = str(Path.home() / ".freefall")
-    # Per-app notes (data_dir/app-notes.json, `freefall notes`): sent to the
+    data_dir: str = str(Path.home() / ".glide")
+    # Per-app notes (data_dir/app-notes.json, `glide notes`): sent to the
     # model only for the app they are written for. False: never sent. A
     # client can turn them off per session (session.create `app_notes: false`).
     app_notes: bool = True

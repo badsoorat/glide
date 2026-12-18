@@ -149,7 +149,7 @@ import Testing
     }
 
     @Test func claudeLeadsToTheClaudePlanInThisPersonalBuild() {
-        // Personal build: the user's own Claude Code sign-in (upstream: an Anthropic key).
+        // Personal build: the user's own Claude Code sign-in (the original project: an Anthropic key).
         #expect(AgentCLI.claude.route == .provider(ClaudePlan.providerName))
         #expect(AgentCLI.codex.route == .provider(ChatGPTPlan.providerName))
         #expect(AgentCLI.antigravity.route == .manual("Gemini"))

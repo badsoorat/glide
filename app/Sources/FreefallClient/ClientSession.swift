@@ -3,7 +3,7 @@ import Foundation
 import FreefallCore
 
 public struct SessionConfig {
-    public var brainURL = URL(string: Freefall.defaultBrainURL)!
+    public var brainURL = URL(string: Glide.defaultBrainURL)!
     /// Background (acting, pointer untouched) by default; Dry-run on request.
     public var mode: InputMode = .background
     public var driveConsent = false
@@ -36,7 +36,7 @@ public struct SessionConfig {
     public var flyToTargets = true
     /// Stop a running command when the user touches the mouse or keyboard.
     /// nil = by mode: on for drive and dry-run, off for background (the user
-    /// keeps working while Freefall acts inside another app; Esc twice still
+    /// keeps working while Glide acts inside another app; Esc twice still
     /// stops everything).
     public var interruptOnUserInput: Bool? = nil
     /// Guide never acts, so the user's own clicks (following the pointer)
@@ -261,7 +261,7 @@ public final class ClientSession {
 
     /// What this client tells the brain it can do.
     var capabilities: [String] {
-        var c = Freefall.capabilities
+        var c = Glide.capabilities
         if overlay != nil {
             c.append("draw")
             if config.drawingsVisible && config.captureMode == .screen && !config.isPrivate { c.append("draw.visible") }
@@ -392,7 +392,7 @@ public final class ClientSession {
         return true
     }
 
-    public static let unverifiedBrain = "Another program is answering on the brain's port and could not prove it is the brain Freefall started. Nothing was sent to it."
+    public static let unverifiedBrain = "Another program is answering on the brain's port and could not prove it is the brain Glide started. Nothing was sent to it."
 
     /// A capturer for this session. A restart (Private mode retry) continues
     /// the numbering: the brain refuses a frame whose seq is not above the
@@ -447,7 +447,7 @@ public final class ClientSession {
         let message: String
         if !permitted {
             message = "Check Screen Recording permission"
-        } else if cause.domain == "Freefall", cause.code == 2 {
+        } else if cause.domain == "Glide", cause.code == 2 {
             message = source.options.targetApp == nil ? "Choose an app to share" : "Show the shared app's window"
         } else {
             message = "Screen capture failed. Try reconnecting."
@@ -1331,7 +1331,7 @@ public final class ClientSession {
         lastRanCmd = cmd.cmd_id
         send(EventType.commandResults, CommandResults(results: [commandResult(cmd, out)]))
         // The local note may name another app: log and show it, never send it.
-        // While the model may see Freefall the pill can land in a frame, so
+        // While the model may see Glide the pill can land in a frame, so
         // it then shows the error without the name.
         if let note = out.localNote {
             events.log("cmd \(cmd.cmd_id): \(note)")

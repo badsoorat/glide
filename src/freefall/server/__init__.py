@@ -28,7 +28,7 @@ from .session import Session
 
 
 def socket_path(port):
-    directory = Path.home() / ".freefall"
+    directory = Path.home() / ".glide"
     if sys.platform == "win32":
         directory.mkdir(parents=True, exist_ok=True)
         return directory / f"control-{port}.json"

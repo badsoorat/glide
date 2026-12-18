@@ -4,7 +4,7 @@ import Foundation
 /// Claude Code CLI the user installed and signed in with (`claude auth login`),
 /// as `claude -p`, locked down to text only (src/freefall/providers/claude_plan.py).
 /// The app never reads the Claude sign-in; the signed-in card comes from
-/// `claude auth status` (AgentAccounts). Upstream Freefall leaves this out
+/// `claude auth status` (AgentAccounts). The original project leaves this out
 /// because Anthropic does not let other apps offer a Claude plan to their
 /// users: keep this build to yourself.
 public enum ClaudePlan {

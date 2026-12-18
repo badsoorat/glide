@@ -1,4 +1,4 @@
-"""`freefall bench live`: Live mode vs the planner loop on FixtureApp.
+"""`glide bench live`: Live mode vs the planner loop on FixtureApp.
 
 Each run: fresh FixtureApp (opened in the background, never activated), the
 headless `freefall` client in background mode limited to FixtureApp, an
@@ -648,7 +648,7 @@ async def bench_live(args, cfg: Config) -> int:
     span = voiced_span(pcm, rate)
     print(f"request: {wav} ({len(pcm) / 2 / rate:.2f} s, voiced {span[0]:.2f}-{span[1]:.2f} s)")
     # Offline: fake models, fake STT, local decider, no grounder. Nothing
-    # leaves the machine; this measures Freefall's own pipeline.
+    # leaves the machine; this measures Glide's own pipeline.
     if args.live_provider.startswith("fake"):
         cfg.grounder = ""
     if args.planner.startswith("fake"):

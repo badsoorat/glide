@@ -4,7 +4,7 @@ import Foundation
 /// found by running each CLI's own status command. Onboarding shows these
 /// first, so a user with a plan already set up does not paste a key.
 ///
-/// Same boundary as `ChatGPTPlan`: Freefall finds the CLI in the usual
+/// Same boundary as `ChatGPTPlan`: Glide finds the CLI in the usual
 /// install folders and absolute PATH folders, runs it only if `trustedExecutable`
 /// passes, with a trimmed environment (no keys) and the home folder as working
 /// folder. It never reads, copies or opens another tool's credential files or
@@ -49,7 +49,7 @@ public enum AgentCLI: String, CaseIterable, Sendable {
         switch self {
         case .codex: return .provider(ChatGPTPlan.providerName)
         // Personal build: the user's own Claude Code sign-in (ClaudePlan).
-        // Upstream sends this to an Anthropic API key, because Anthropic's
+        // The original project sends this to an Anthropic API key, because Anthropic's
         // terms do not let other apps route requests through a Claude plan.
         case .claude: return .provider(ClaudePlan.providerName)
         // No Antigravity route yet; Gemini with a key is the nearest one.
@@ -62,7 +62,7 @@ public enum AgentCLI: String, CaseIterable, Sendable {
         switch self {
         case .codex: return "Your ChatGPT plan through the Codex CLI. No API key."
         case .claude: return "Your Claude plan through the Claude Code CLI. No API key. Personal build only."
-        case .antigravity: return "Freefall cannot use Antigravity yet. A Gemini API key works today."
+        case .antigravity: return "Glide cannot use Antigravity yet. A Gemini API key works today."
         }
     }
 

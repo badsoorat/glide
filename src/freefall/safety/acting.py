@@ -4,7 +4,7 @@ A run that moves the pointer or types (CLI `run --live`, and any app or
 `connect` session outside Dry-run and Guide) holds an exclusive lock on a
 file at a fixed path in the user's home, whatever `data_dir` says. Another
 run that would act while it is held refuses to start: two agents typing into
-the same screen fight over it, and a model that types a Freefall command into
+the same screen fight over it, and a model that types a Glide command into
 a terminal (public #63) cannot start a second agent behind the first one's
 back, however the command was typed (in pieces, from shell history, through
 an alias).
@@ -32,7 +32,7 @@ except ImportError:  # macOS and Linux: fcntl.flock above
 
 FILE_NAME = "acting.lock"
 MESSAGE = (
-    "Another Freefall agent is acting on this computer. Stop it first (Esc twice, or Stop in the app), then try again."
+    "Another Glide agent is acting on this computer. Stop it first (Esc twice, or Stop in the app), then try again."
 )
 
 
@@ -51,14 +51,14 @@ class LockUnavailable(AgentActing):
     def __init__(self, exc: OSError):
         why = exc.strerror or type(exc).__name__
         super().__init__(
-            f"Freefall cannot create its acting lock ({why}), so it will not act. "
+            f"Glide cannot create its acting lock ({why}), so it will not act. "
             "Check that your home folder is writable, then try again."
         )
 
 
 def lock_path() -> Path:
     """Fixed per user: a run cannot pick another lock with --data-dir."""
-    return Path.home() / ".freefall" / FILE_NAME
+    return Path.home() / ".glide" / FILE_NAME
 
 
 def _try_lock(fd: int) -> bool:

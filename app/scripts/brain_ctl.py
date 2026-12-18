@@ -16,7 +16,7 @@ from pathlib import Path
 
 def call(op, **args):
     port = int(os.getenv("FREEFALL_PORT", "8765"))
-    path = Path.home() / ".freefall" / f"control-{port}.sock"
+    path = Path.home() / ".glide" / f"control-{port}.sock"
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         s.settimeout(float(os.getenv("FREEFALL_CTL_TIMEOUT", "120")))
         s.connect(str(path))

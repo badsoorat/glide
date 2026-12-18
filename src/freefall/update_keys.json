@@ -1,4 +1,9 @@
 {
   "schema": 1,
-  "keys": []
+  "keys": [
+    {
+      "id": "glide-2026-12",
+      "ed25519": "Oh4YHMCuxlAf/M3SW+eYCxN+KMLeZTyLrKpL+sCP8jg="
+    }
+  ]
 }

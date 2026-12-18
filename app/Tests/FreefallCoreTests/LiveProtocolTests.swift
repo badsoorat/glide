@@ -43,7 +43,9 @@ import Testing
     }
 
     @Test func defaultIsGeminiLive1AndDuplexIsAChoice() {
-        #expect(LiveProviders.appDefault == "gemini-live:gemini-live-1")
+        // Glide: the default is the free hands-free mode; Gemini Live stays a choice.
+        #expect(LiveProviders.appDefault == "handsfree:glide" && LiveProviders.isHandsFree(LiveProviders.appDefault))
+        #expect(LiveProviders.cloud == "gemini-live:gemini-live-1" && !LiveProviders.isHandsFree(LiveProviders.cloud))
         #expect(LiveProviders.forApp("gemini-duplex:gemini-live-duplex-1") == "gemini-duplex:gemini-live-duplex-1")
         // The full-duplex model goes to Google like the other Gemini Live models.
         #expect(Disclosure.recipients(provider: "Anthropic", liveProvider: "gemini-duplex:gemini-live-duplex-1", openAIKey: false)

@@ -1,15 +1,18 @@
-"""Built-in updates: find, fetch and prove a newer Freefall release.
+"""Built-in updates: find, fetch and prove a newer Glide release.
 
-Nothing here runs on its own. The app (or `freefall update ...`) calls it only
+Nothing here runs on its own. The app (or `glide update ...`) calls it only
 after the user asked: "Check for Updates..." or the opt-in daily check.
 
-What a check sends: one GET to the GitHub releases API with two headers,
-`Accept` and `User-Agent: Freefall-update-check`. No cookies, no auth, no
-body, no machine or user id. A download adds GETs for the signed manifest,
-its signature and the installer, all from the same public release.
+What a check sends: one GET to the GitHub releases API with `Accept` and
+`User-Agent: Glide-update-check`, plus, because Glide's repo is private, the
+GitHub token of the account that owns it, read from the GitHub CLI signed in on
+this Mac (`gh auth token --user OWNER`). The token is kept in memory only and is
+sent to api.github.com only, never to the download hosts GitHub redirects to.
+No cookies, no body, no machine or user id. A download adds GETs for the signed
+manifest, its signature and the installer, all from the same release.
 
 What makes an update trusted:
-1. The release's `freefall-update.json` is signed with Ed25519 by a key
+1. The release's `glide-update.json` is signed with Ed25519 by a key
    that is NOT stored on GitHub, and verifies against a public key shipped
    in this build (`update_keys.json`). A hijacked release account alone
    cannot ship an update. No key in this build: no verified updates.
@@ -40,12 +43,12 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import urljoin, urlsplit
 
-# The public repo the releases come from. scripts/export_public.py rewrites
-# it to the repo named by --repo-url.
-FEED_REPO = "walidboulanouar/freefall"
-USER_AGENT = "Freefall-update-check"
+# The (private) repo the releases come from.
+FEED_REPO = "badsoorat/glide"
+API_HOST = "api.github.com"  # the only host the token is ever sent to
+USER_AGENT = "Glide-update-check"
 TIMEOUT = 10.0  # seconds per connect and per read
-MANIFEST_NAME = "freefall-update.json"
+MANIFEST_NAME = "glide-update.json"
 SIGNATURE_NAME = MANIFEST_NAME + ".sig"
 MAX_API_BYTES = 4 * 1024 * 1024
 MAX_MANIFEST_BYTES = 64 * 1024
@@ -91,6 +94,8 @@ class Feed:
     allowed: frozenset = GITHUB_HOSTS
     scheme: str = "https"
     keys_file: Path | None = None  # None = the keys shipped in this build
+    # GitHub token for a private repo (from the GitHub CLI); never printed or logged.
+    token: str | None = field(default=None, repr=False, compare=False)
 
     @property
     def releases_api(self) -> str:
@@ -135,11 +140,46 @@ class Feed:
         )
 
 
+def github_token(repo: str = FEED_REPO, run: Callable | None = None) -> str | None:
+    """The GitHub CLI's token for the account that owns `repo`, or None.
+    Runs only a trusted `gh` (same rules as the other CLIs Glide runs), with
+    a trimmed environment; the token stays in memory."""
+    import subprocess
+
+    from .providers import chatgpt
+
+    owner = repo.split("/", 1)[0]
+    gh = None
+    for folder in chatgpt._candidate_dirs(Path.home()):
+        gh = chatgpt.trusted_executable(os.path.join(folder, "gh"))
+        if gh:
+            break
+    if not gh:
+        return None
+    env = {k: v for k, v in os.environ.items() if k in ("HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "PATH")}
+    env.pop("GH_TOKEN", None)
+    try:
+        r = (run or subprocess.run)(
+            [gh, "auth", "token", "--hostname", "github.com", "--user", owner],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            env=env,
+            stdin=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    token = (r.stdout or "").strip()
+    if r.returncode != 0 or not re.fullmatch(r"[A-Za-z0-9_]{20,255}", token):
+        return None
+    return token
+
+
 def default_feed(environ: dict | None = None) -> Feed:
     env = os.environ if environ is None else environ
     test = env.get(TEST_FEED_ENV)
     if not test:
-        return Feed()
+        return Feed(token=github_token())
     keys = env.get(TEST_KEYS_ENV)
     print(f"note: update feed is the local test feed {test}", file=sys.stderr)
     return Feed.loopback(test, keys_file=Path(keys) if keys else None)
@@ -168,10 +208,14 @@ def _open(feed: Feed, url: str, accept: str, timeout: float):
         if parts.query:
             path += "?" + parts.query
         try:
-            # Exactly two headers of our own: no cookies, no auth, no body.
+            # Our own headers only: no cookies, no body. The token goes to the
+            # GitHub API over HTTPS only, never to a redirect's download host.
             conn.putrequest("GET", path, skip_accept_encoding=True)
             conn.putheader("Accept", accept)
             conn.putheader("User-Agent", USER_AGENT)
+            if feed.token and parts.scheme == "https" and (parts.hostname or "").lower() == API_HOST:
+                conn.putheader("Authorization", f"Bearer {feed.token}")
+                conn.putheader("X-GitHub-Api-Version", "2022-11-28")
             conn.endheaders()
             resp = conn.getresponse()
         except (OSError, http.client.HTTPException) as exc:
@@ -187,6 +231,11 @@ def _open(feed: Feed, url: str, accept: str, timeout: float):
         if resp.status != 200:
             conn.close()
             if resp.status == 404:
+                if not feed.token and feed.scheme == "https":
+                    raise UpdateError(
+                        f"Glide's releases are private. Sign in to GitHub on this Mac as {feed.repo.split('/')[0]} "
+                        "(gh auth login), then check again."
+                    )
                 raise UpdateError("The release or one of its files was not found on GitHub.")
             if resp.status in (403, 429):
                 raise UpdateError("GitHub is limiting requests right now. Try again in an hour.")
@@ -294,7 +343,7 @@ def verify_signature(manifest: bytes, signature_b64: bytes, keys: list[bytes]) -
             return
         except InvalidSignature:
             continue
-    raise UpdateError("The update is not signed by Freefall's update key, so it was refused.")
+    raise UpdateError("The update is not signed by Glide's update key, so it was refused.")
 
 
 # ---------------------------------------------------------------- manifest
@@ -365,6 +414,8 @@ class Found:
     manifest: Manifest
     asset: Asset
     release_url: str
+    # name -> API download URL of each release file (used for a private repo)
+    files: dict = field(default_factory=dict)
 
     def as_json(self, current: str, feed: Feed) -> dict:
         m, a = self.manifest, self.asset
@@ -438,10 +489,21 @@ def _find(feed: Feed, current: tuple[int, int, int], platform: str, keys: list[b
         raise UpdateError("GitHub's answer was not readable. Try again later.") from None
     rel = pick_release(releases, current)
     if rel is None:
-        return {"status": "up_to_date", "message": "Freefall is up to date."}
+        return {"status": "up_to_date", "message": "Glide is up to date."}
     tag = rel["tag_name"]
-    manifest_raw = fetch(feed, feed.asset_url(tag, MANIFEST_NAME), MAX_MANIFEST_BYTES, timeout=timeout)
-    sig = fetch(feed, feed.asset_url(tag, SIGNATURE_NAME), MAX_SIGNATURE_BYTES, timeout=timeout)
+    files = {
+        a["name"]: a["url"]
+        for a in rel.get("assets") or []
+        if isinstance(a, dict) and isinstance(a.get("name"), str) and isinstance(a.get("url"), str)
+    }
+
+    def url(name: str) -> str:
+        # A private repo's files download only through the API (with the token);
+        # a public one through the plain release download URL.
+        return files[name] if feed.token and name in files else feed.asset_url(tag, name)
+
+    manifest_raw = fetch(feed, url(MANIFEST_NAME), MAX_MANIFEST_BYTES, timeout=timeout)
+    sig = fetch(feed, url(SIGNATURE_NAME), MAX_SIGNATURE_BYTES, timeout=timeout)
     verify_signature(manifest_raw, sig, keys)  # before anything in it is trusted
     m = parse_manifest(manifest_raw)
     if m.tag != tag:
@@ -453,9 +515,9 @@ def _find(feed: Feed, current: tuple[int, int, int], platform: str, keys: list[b
         return {
             "status": "no_build",
             "version": m.version,
-            "message": f"Freefall {m.version} has no build for this computer ({platform}).",
+            "message": f"Glide {m.version} has no build for this computer ({platform}).",
         }
-    return Found(m, asset, feed.download_base + f"/{feed.repo}/releases/tag/{tag}")
+    return Found(m, asset, feed.download_base + f"/{feed.repo}/releases/tag/{tag}", files if feed.token else {})
 
 
 # ---------------------------------------------------------------- download
@@ -488,7 +550,8 @@ def download(
     try:
         digest = hashlib.sha256()
         got = 0
-        conn, resp = _open(feed, feed.asset_url(found.manifest.tag, a.name), "application/octet-stream", timeout)
+        src = found.files.get(a.name) or feed.asset_url(found.manifest.tag, a.name)
+        conn, resp = _open(feed, src, "application/octet-stream", timeout)
         try:
             with os.fdopen(fd, "wb") as fh:
                 fd = -1
@@ -531,7 +594,7 @@ def download(
 
 # --------------------------------------------------------------------- CLI
 def cmd_update(args) -> int:
-    """`freefall update check|download --json`: one JSON object on stdout. Exit 0
+    """`glide update check|download --json`: one JSON object on stdout. Exit 0
     for an answer (any status), 1 for a refusal or failure (status error)."""
     as_json = getattr(args, "json", False)
     current = args.current or _own_version()
@@ -568,8 +631,8 @@ def cmd_update(args) -> int:
 
 def _sentence(out: dict) -> str:
     if out["status"] == "downloaded":
-        return f"Freefall {out['version']} downloaded and verified: {out['path']}"
-    return f"Freefall {out['version']} is available (you have {out['current']}). Notes: {out['notes_url']}"
+        return f"Glide {out['version']} downloaded and verified: {out['path']}"
+    return f"Glide {out['version']} is available (you have {out['current']}). Notes: {out['notes_url']}"
 
 
 def _own_version() -> str:
