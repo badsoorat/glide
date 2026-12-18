@@ -129,6 +129,8 @@ def _key_vendor(spec: str) -> str | None:
         "whisper-local",
         "chatgpt",
         "codex",
+        "claude-plan",
+        "claude-code",
         "parakeet",
         "canary",
         "whisper",
@@ -745,6 +747,22 @@ def chatgpt_plan_check(cfg: Config, find=None, status=None) -> tuple[str, str | 
     return line, fix
 
 
+def claude_plan_check(cfg: Config, find=None, status=None) -> str:
+    """One line on "Use my Claude plan" (personal build): the Claude Code CLI
+    found or not, and signed in or not (its own `claude auth status`)."""
+    from . import accounts
+    from .providers import claude_plan
+
+    exe = (find or claude_plan.find_claude)(cfg)
+    if not exe:
+        return "Claude Code CLI not found (optional: provider claude-plan:)"
+    cli = next(c for c in accounts.CLIS if c.id == "claude")
+    state = status(exe) if status else accounts.check(cli)
+    words = {accounts.SIGNED_IN: "signed in"}.get(state, f"not signed in ({state})")
+    selected = split_spec(cfg.provider)[0] in ("claude-plan", "claude-code")
+    return f"Claude Code CLI at {exe}, {words}" + ("; selected" if selected else "; use it with --provider claude-plan:")
+
+
 def agent_accounts_check(detect=None) -> list[str]:
     """`codex login status`, `claude auth status` and `agy login --status`, at
     once, each with a deadline; categories only, no credential file opened."""
@@ -851,6 +869,10 @@ def cmd_doctor(args) -> int:
     up = _local_up(local)
     if "signed in with ChatGPT" in plan_line:
         up.add("chatgpt")  # the user's ChatGPT plan is a usable model with no key
+    claude_line = claude_plan_check(cfg)
+    print_report(f"Claude plan (personal build): {claude_line}", rest="  ")
+    if "signed in" in claude_line and "not signed in" not in claude_line:
+        up.add("claude-plan")  # the user's own Claude Code sign-in, no key
     fixes = app_fixes + doctor_fixes(perms, keys, up, cfg, _host_app(), selection, app_installed=has_app)
     if has_app:
         # Not fixes: turning these on helps only `freefall run` in this terminal, never Freefall.app.
