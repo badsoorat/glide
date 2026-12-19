@@ -1,4 +1,6 @@
 #!/usr/bin/env swift
+// Older generator (the Drop icon). The current icon is drawn in Resources/AppIcon.svg
+// and built with app/scripts/make_icon.sh; running this file would replace it.
 // Generate Glide's macOS AppIcon.icns from the brand Drop geometry.
 // Usage: swift app/scripts/make_icon.swift [output.icns]
 import AppKit
