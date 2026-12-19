@@ -64,7 +64,7 @@ public struct Flight: Equatable, Sendable {
             let t = time - Double(i) * Theme.Buddy.trailStep
             guard t > startTime else { break }
             let k = Double(i - 1) / Double(n - 1)
-            out.append((point(Self.easeInOutCubic(progress(at: t))), CGFloat(7 - 6 * k), 0.45 * (1 - k)))
+            out.append((point(Self.easeInOutCubic(progress(at: t))), CGFloat(4 - 3 * k), 0.35 * (1 - k)))
         }
         return out
     }

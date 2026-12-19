@@ -6,24 +6,21 @@ import SwiftUI
 /// (4.5:1) in light and dark. The colours are hex pairs so the contrast test
 /// can check the exact values drawn.
 enum OB {
-    struct Pair: Equatable { let light: UInt32, dark: UInt32 }
+    /// Setup reads the same token file as the rest of Glide (Theme.Hex).
+    typealias Pair = Theme.Hex.Pair
+    typealias H = Theme.Hex
 
-    // Text and surfaces
-    static let inkHex = Pair(light: 0x15171C, dark: 0xF3F4F7)
-    static let ink2Hex = Pair(light: 0x50555F, dark: 0xB4B9C4)
-    static let surfaceHex = Pair(light: 0xFFFFFF, dark: 0x17191F)
-    static let cardHex = Pair(light: 0xF6F7F9, dark: 0x22252D)
-    static let cardOnHex = Pair(light: 0xFFF3EE, dark: 0x3A2620)
-    /// Buttons and the selected border. White text on it passes AA in both modes.
-    static let actionHex = Pair(light: 0xC93C12, dark: 0xC93C12)
-    static let actionTextHex = Pair(light: 0xFFFFFF, dark: 0xFFFFFF)
-    /// Accent text (links, "Selected"): on surface and card.
-    static let accentTextHex = Pair(light: 0xB33A10, dark: 0xFF9A78)
-    /// Granted.
-    static let okHex = Pair(light: 0x137A50, dark: 0x4FD39A)
-    static let lineHex = Pair(light: 0xD5D8DE, dark: 0x3A3E48)
-    /// Hero text on the sky band.
-    static let heroInkHex = Pair(light: 0x15171C, dark: 0xFFFFFF)
+    static let inkHex = H.text
+    static let ink2Hex = H.text2
+    static let surfaceHex = H.surface
+    static let cardHex = H.card
+    static let cardOnHex = H.cardSelected
+    static let actionHex = H.action
+    static let actionTextHex = H.onAction
+    static let accentTextHex = H.accentText
+    static let okHex = H.successText
+    static let lineHex = H.line
+    static let heroInkHex = H.heroText
 
     static func color(_ p: Pair) -> Color {
         Color(nsColor: NSColor(name: nil) { app in
@@ -57,8 +54,8 @@ enum OB {
 
     /// The sky band: day in light mode, dusk in dark mode. Hero text sits on
     /// its lightest (light) or darkest (dark) stop; both are checked.
-    static let skyLight: [UInt32] = [0xA9C6F2, 0xD3DCEF, 0xF8D9C2, 0xF6BE9E]
-    static let skyDark: [UInt32] = [0x121A33, 0x1E2747, 0x3B2E4A, 0x5A3542]
+    static let skyLight = H.skyLight
+    static let skyDark = H.skyDark
 
     static func sky(_ scheme: ColorScheme) -> LinearGradient {
         LinearGradient(colors: (scheme == .dark ? skyDark : skyLight).map { Color(nsColor: NSColor(hex: $0)) },
@@ -125,9 +122,10 @@ struct OBPrimaryButton: ButtonStyle {
             .foregroundStyle(OB.actionText)
             .padding(.horizontal, 20)
             .frame(minHeight: 38)
-            .background(RoundedRectangle(cornerRadius: 10).fill(OB.action))
+            .background(Capsule().fill(OB.action))
+            .glassControl(Capsule(), tint: OB.action, fallback: OB.action)
             .opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.45)
-            .contentShape(RoundedRectangle(cornerRadius: 10))
+            .contentShape(Capsule())
     }
 }
 
@@ -139,10 +137,9 @@ struct OBSecondaryButton: ButtonStyle {
             .foregroundStyle(OB.ink)
             .padding(.horizontal, 16)
             .frame(minHeight: 36)
-            .background(RoundedRectangle(cornerRadius: 10).fill(OB.card))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(OB.line, lineWidth: 1))
+            .glassControl(Capsule(), fallback: OB.card)
             .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
-            .contentShape(RoundedRectangle(cornerRadius: 10))
+            .contentShape(Capsule())
     }
 }
 

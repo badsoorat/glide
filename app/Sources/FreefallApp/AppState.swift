@@ -335,7 +335,10 @@ final class AppState: ObservableObject {
     @Published var tasks: [TaskRecord] = []
     @Published var draft = ""
     @Published var listening = false
-    @Published var live = false
+    @Published var live = false {
+        // The drop's ring on screen says it is listening for its name.
+        didSet { overlay.model.handsFree = live && LiveProviders.isHandsFree(LiveProviders.forApp(liveProvider)) }
+    }
     @Published var liveDetail: String?
     /// The model that transcribes on this Mac (LocalSpeechModel id); "" = in the cloud.
     @Published var speechModel: String {
@@ -351,6 +354,20 @@ final class AppState: ObservableObject {
     @Published var wakeWord: String { didSet { defaults.set(wakeWord, forKey: "wakeWord") } }
     /// What hands-free listens for, as people read it ("Glide").
     var wakeName: String { LiveProviders.displayWakeWord(wakeWord) }
+    /// Settings > General: where Glide shows itself. Both on by default, so
+    /// Glide stays reachable when macOS hides menu-bar icons; one always stays on.
+    @Published var showInDock: Bool { didSet { defaults.set(showInDock, forKey: "showInDock"); placesChanged() } }
+    @Published var showInMenuBar: Bool { didSet { defaults.set(showInMenuBar, forKey: "showInMenuBar"); placesChanged() } }
+    /// Set by the app delegate: applies the Dock and menu-bar choices.
+    var placesChanged: () -> Void = {}
+    /// macOS is not showing the menu-bar icon (Menu Bar settings, or no room).
+    @Published var menuBarIconHidden = false
+    /// Hands-free (or Live) was on when Glide last quit: it comes back on at launch.
+    var liveAtLaunch: Bool { defaults.bool(forKey: "liveOn") }
+    /// True once the user picked a speech model or the cloud, so setup does not pick for them.
+    var speechModelChosen: Bool { defaults.object(forKey: "speechModel") != nil }
+    /// Set by the app delegate: opens Settings on one pane.
+    var openSettingsPane: (SettingsPane) -> Void = { _ in }
     /// One line about the brain: who runs it, or what went wrong, in plain words.
     @Published var brainNote: String?
     /// "Use my ChatGPT plan": is the user's Codex CLI there and signed in (category only).
@@ -513,6 +530,8 @@ final class AppState: ObservableObject {
         speechModel = LocalSpeechModel.named(d.string(forKey: "speechModel"))?.id ?? ""
         liveProvider = LiveProviders.forApp(d.string(forKey: "liveProvider"))
         wakeWord = LiveProviders.cleanWakeWord(d.string(forKey: "wakeWord"))
+        showInDock = d.object(forKey: "showInDock") as? Bool ?? true
+        showInMenuBar = d.object(forKey: "showInMenuBar") as? Bool ?? true
         autoStartBrain = d.object(forKey: "autoStartBrain") as? Bool ?? true
         updateDaily = d.bool(forKey: "updateDailyCheck")  // off unless turned on
         voiceLocal = d.bool(forKey: "voiceLocal")
@@ -1307,13 +1326,13 @@ final class AppState: ObservableObject {
     /// the screen and acts through the same safety gate and modes.
     func setLive(_ on: Bool) {
         if on == live { return }
-        if !on { wantsLive = false; endLive(notify: true); return }
+        if !on { wantsLive = false; defaults.set(false, forKey: "liveOn"); endLive(notify: true); return }
         let handsFree = LiveProviders.isHandsFree(LiveProviders.forApp(liveProvider))
         // Hands-free keeps the voice on this Mac, so it needs a speech model here.
         if handsFree && !(voiceKeptLocal || voiceStaysLocal) {
             wantsLive = false
             notify(CompanionNotice(short: "Pick a speech model for hands-free",
-                                   full: "Hands-free turns speech into text on this Mac, so nothing you say leaves it unless it starts with \"Glide\". Pick a model in Settings > Voice > Speech recognition (Parakeet is recommended), then turn hands-free on again."),
+                                   full: "Hands-free turns speech into text on this Mac, so nothing you say leaves it unless it starts with \"\(wakeName)\". Pick a model in Settings > Voice > Speech recognition (Whisper Small is recommended), then turn hands-free on again."),
                    state: .error)
             return
         }
@@ -1341,6 +1360,7 @@ final class AppState: ObservableObject {
             return
         }
         live = true
+        defaults.set(true, forKey: "liveOn")  // on again at the next launch (Apple HIG: restore prior state)
         liveDetail = "Starting"
         if let session, status == .connected { session.startLive(provider: LiveProviders.start(liveProvider, wakeWord: wakeWord)) } else if status != .connecting { connect() }
         overlay.model.set(state: .listening)

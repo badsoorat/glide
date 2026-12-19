@@ -292,12 +292,12 @@ struct ChatGPTPlanRow: View {
             }
             .disabled(!state.useChatGPTPlan && !state.chatgptSignIn.usable)
             .accessibilityHint(ChatGPTPlan.explainer)
-            Text(ChatGPTPlan.explainer).font(T.callout).foregroundStyle(P.ink2)
+            Text(ChatGPTPlan.explainer).font(T.callout).foregroundStyle(P.text2)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
                 Image(systemName: state.chatgptSignIn.usable ? "checkmark.circle.fill" : "info.circle")
-                    .foregroundStyle(state.chatgptSignIn.usable ? P.landed : P.ink3).font(.system(size: 11))
-                Text(state.chatgptSignIn.summary).font(T.caption).foregroundStyle(P.ink3)
+                    .foregroundStyle(state.chatgptSignIn.usable ? P.success : P.text3).font(.system(size: 11))
+                Text(state.chatgptSignIn.summary).font(T.caption).foregroundStyle(P.text3)
                 Button("Check again") { state.checkChatGPTPlan() }.buttonStyle(LinkButton())
             }
             ChatGPTSignInControls(state: state)
@@ -318,7 +318,7 @@ struct ChatGPTSignInControls: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Finish signing in on the page Codex opened in your browser.").font(T.callout).foregroundStyle(P.ink2)
+                    Text("Finish signing in on the page Codex opened in your browser.").font(T.callout).foregroundStyle(P.text2)
                     Button("Cancel") { state.cancelChatGPTSignIn?() }.buttonStyle(LinkButton())
                 }
                 if let page {
@@ -329,7 +329,7 @@ struct ChatGPTSignInControls: View {
             }
         case .failed(let why):
             HStack(spacing: 8) {
-                Text(why).font(T.callout).foregroundStyle(P.cutaway).fixedSize(horizontal: false, vertical: true)
+                Text(why).font(T.callout).foregroundStyle(P.danger).fixedSize(horizontal: false, vertical: true)
                 if state.chatgptSignIn != .missing {
                     Button("Try again") { state.signInToChatGPT() }.buttonStyle(LinkButton())
                 }

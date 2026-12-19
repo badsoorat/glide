@@ -10,7 +10,7 @@ import Testing
 @Test func everyKeyProviderCanBeConfiguredManuallyInOnboarding() {
     let offered = Set(OnboardingView.manualProviders.map(\.value))
     for provider in BrainLaunch.providers where provider.keyAccount != nil {
-        #expect(offered.contains(provider.name), "\(provider.name) is missing from Configure manually")
+        #expect(offered.contains(provider.name), "\(provider.name) is missing from Another model")
     }
 }
 

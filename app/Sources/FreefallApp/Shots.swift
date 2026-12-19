@@ -19,6 +19,13 @@ enum Shots {
         HistoryStore.enabled = false
     }
 
+    /// Parked at the right edge with only a sliver on screen (a window
+    /// fully off every screen cannot be captured), behind every app.
+    static var offscreenOrigin: NSPoint {
+        let maxX = NSScreen.screens.map(\.frame.maxX).max() ?? 4000
+        return NSPoint(x: maxX - 40, y: 200)
+    }
+
     static func run(name: String, argv: [String]) {
         isolateSettings()
         let app = NSApplication.shared
@@ -41,12 +48,14 @@ enum Shots {
             let host = NSHostingView(rootView: PopoverView(state: state)
                 .background(P.surface)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.popover))
-                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.popover).stroke(P.hairline, lineWidth: 0.5)))
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.popover).stroke(P.line, lineWidth: 0.5)))
             let size = host.fittingSize
             w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
             w.isOpaque = false
             w.backgroundColor = .clear
             w.contentView = host
+        case "command-box":  // the real floating command box window, as the app makes it
+            w = CommandBoxWindow.make(PopoverView(state: state))
         case _ where name == "onboarding" || name.hasPrefix("onboarding-"):
             // onboarding (agent), onboarding-share, -permissions, -voice, -practice (old names still work)
             let step = OnboardingRender.step(named: String(name.dropFirst("onboarding".count).drop { $0 == "-" }))
@@ -57,10 +66,16 @@ enum Shots {
         default:
             w = AppWindows.make(name, state: state)
         }
-        w.level = .floating
-        w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        w.center()
+        // Off every screen, so a render never covers what the user is doing
+        // (design decision, 2026-12-19); `screencapture -l` still captures the window.
+        w.collectionBehavior = [.canJoinAllSpaces]
+        // Titled windows are pulled back onto a screen when ordered front,
+        // so it is shown invisible first, then moved out of sight.
+        w.alphaValue = 0
+        w.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)))  // behind every app
         w.orderFrontRegardless()
+        w.setFrameOrigin(Shots.offscreenOrigin)
+        w.alphaValue = 1
         keep.append(w)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
             let mainH = CGDisplayBounds(CGMainDisplayID()).height

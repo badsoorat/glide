@@ -78,17 +78,19 @@ func spoken(_ step: OnboardingStep, _ state: AppState) async -> [OBAccessibility
 /// What each screen must give VoiceOver, controls and text.
 let expectedLabels: [OnboardingStep: [String]] = [
     .agent: ["Step 1 of 3: Agent", "Pick your agent", "See it work first: try scroll down", "Signed in on this Mac", "Use ChatGPT", "Check again",
-             "Configure manually", "Just looking? Use the Demo model", "Skip", "Continue"],
+             "Another model", "Demo", "Skip", "Continue"],
     .share: ["Step 1 of 3: Agent, what is sent", "What is sent, and to whom", "Glide sends your screen",
              "Share: Whole screen", "Share: Private mode: one app", "Back", "I understand"],
     .permissions: ["Step 2 of 3: Permissions", "Let Glide see, hear and act", "Accessibility: ", "Screen Recording: ",
                    "Microphone: ", "Back", "Continue"],
-    .voice: ["Step 3 of 3: Voice", "Talk to it", "to talk, in any app", "Speech to text", "Download Parakeet v3",
+    .voice: ["Step 3 of 3: Voice", "Talk to it", "to talk, in any app", "Speech to text", "Download Whisper Small", "Parakeet v3: not available",
+             "What should it answer to?", "Name", "Listen for",
              "Cloud speech to text", "Also speak replies", "Reply voice: On this Mac", "Reply voice: OpenAI",
              "Play a test reply", "Skip", "Continue"],
     .practice: ["Practice, optional", "Try it safely", "Show me", "Practice: ", "on your screen", "Mode: Background",
                 "Mode: Guide", "Press Escape twice to stop everything", "asks first", "to open Glide from any app",
-                "Open Glide at login", "Remember my recent tasks", "Back", "Done"],
+                "Open Glide at login", "Remember my recent tasks", "Where to find Glide", "Dock icon",
+                "Menu-bar icon", "Back", "Done"],
 ]
 
 @MainActor
@@ -129,7 +131,7 @@ let expectedLabels: [OnboardingStep: [String]] = [
 @Test func theAgentPageOffersSignedInAccountsBeforeManualSetup() async {
     let state = onboardingState()
     var labels = await spoken(.agent, state).map(\.label)
-    #expect(labels.contains("Use ChatGPT") && labels.contains("Configure manually"))
+    #expect(labels.contains("Use ChatGPT") && labels.contains("Another model"))
     // Folded while an account is signed in and no key is saved: no key field yet.
     #expect(!labels.contains("OpenAI API key"))
     // Nothing signed in: the manual setup is open, with the checked key field.

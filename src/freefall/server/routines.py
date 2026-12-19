@@ -102,6 +102,7 @@ async def _replay(brain, routine: Routine) -> RunResult | None:
         if cmd is None:
             return None
         brain.table = table
+        await session.progress(index, len(routine.steps))
         now = brain.clock.now()
         timing = ActionTiming(1, index, cmd.raw, frame.t, now, now, now, now)
         await brain._dispatch(cmd, timing, frame)

@@ -2,7 +2,9 @@ import FreefallClient
 import FreefallCore
 import SwiftUI
 
-/// Step 3, Voice: the talk shortcut, then speech to text. The on-device
+/// Step 3, Voice: the name it answers to first (design decision, 2026-12-19: "The name to
+/// which it responds to should be a part of the 1st time setup steps"),
+/// then the talk shortcut, then speech to text. The on-device
 /// models are the installer from Settings > Voice (`SpeechModels`): size,
 /// installed state, the recommended default, download progress and Cancel.
 /// Nothing downloads until the user picks a model, and nothing is bundled in
@@ -12,8 +14,10 @@ import SwiftUI
 extension OnboardingView {
     @ViewBuilder var voiceStep: some View {
         VStack(alignment: .leading, spacing: 14) {
+            nameBlock
+
             HStack(spacing: 10) {
-                Text("Hold").font(.system(.title3, weight: .semibold)).foregroundStyle(OB.ink)
+                Text("Or hold").font(.system(.title3, weight: .semibold)).foregroundStyle(OB.ink)
                 if state.companion.talk == .defaultTalk {
                     OBKeycap(text: "⌃ control")
                     Text("+").font(.title3).foregroundStyle(OB.ink2)
@@ -24,7 +28,7 @@ extension OnboardingView {
                 Text("to talk, in any app.").font(.system(.title3, weight: .semibold)).foregroundStyle(OB.ink)
             }
             .accessibilityElement(children: .ignore)
-            .obLabel("Hold \(state.companion.talk.words) to talk, in any app. Change it in Settings > Shortcuts.")
+            .obLabel("Or hold \(state.companion.talk.words) to talk, in any app. Change it in Settings > Shortcuts.")
 
             speechModelList
 
@@ -47,6 +51,45 @@ extension OnboardingView {
             }
         }
         .onAppear { if !isStatic { speech.refresh() } }
+        // Whisper Small already on this Mac and nothing picked yet: use it, so the
+        // voice stays here by default and hands-free can start.
+        .onChange(of: speech.state(LocalSpeechModel.defaultID)) { _, s in
+            if !isStatic, s == .ready, state.speechModel.isEmpty, !state.speechModelChosen {
+                state.speechModel = LocalSpeechModel.defaultID
+            }
+        }
+    }
+
+    // MARK: Hands-free
+
+    /// The name it answers to, first on this step: the field, then the
+    /// hands-free switch that listens for it.
+    @ViewBuilder var nameBlock: some View {
+        let local = !state.speechModel.isEmpty
+        VStack(alignment: .leading, spacing: 10) {
+            Text("What should it answer to?").font(.system(.headline)).foregroundStyle(OB.ink)
+                .obLabel("What should it answer to?").accessibilityAddTraits(.isHeader)
+            HStack(spacing: 10) {
+                Group {
+                    if isStatic {
+                        OBFieldLook(text: state.wakeName, mono: false).frame(width: 180)
+                    } else {
+                        WakeWordField(state: state).textFieldStyle(.roundedBorder).font(.title3).frame(width: 180)
+                    }
+                }
+                .obControl("Name", hint: "One word, such as Glide or Jarvis")
+                Text("One word you rarely say.").font(.callout).foregroundStyle(OB.ink2)
+            }
+            OBSwitch(title: "Listen for \u{201C}\(state.wakeName)\u{201D}",
+                     detail: local
+                        ? "Say \u{201C}\(state.wakeName), open Safari.\u{201D} Anything that doesn't start with the name stays on this Mac."
+                        : "Needs a speech model on this Mac: pick one below.",
+                     isOn: Binding(get: { state.live }, set: { state.setLive($0) }),
+                     hint: "Turns hands-free listening on or off. Only sentences that start with the name are sent.")
+                .disabled(!local || !LiveProviders.isHandsFree(LiveProviders.forApp(state.liveProvider)))
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 14).fill(OB.card))
     }
 
     var voiceNote: String {
@@ -85,7 +128,7 @@ extension OnboardingView {
     var speechNote: String {
         state.speechModel.isEmpty
             ? "Nothing downloads until you pick a model. You can continue without one and pick it later in Settings > Voice."
-            : "Your voice stays on this Mac, so Live mode stays off. The text of what you say still goes to your model."
+            : "Your voice stays on this Mac, and hands-free can listen for a name. The text of what you say still goes to your model."
     }
 
     func speechRow(_ m: LocalSpeechModel) -> some View {
@@ -106,7 +149,7 @@ extension OnboardingView {
                         OBProgressBar(value: p).frame(width: 180)
                         Text("Downloading \(Int(p * 100))%").font(.callout.monospacedDigit()).foregroundStyle(OB.ink2)
                     }
-                } else if case .failed(let why) = s {
+                } else if m.downloadable, case .failed(let why) = s {
                     Text(why).font(.callout).foregroundStyle(OB.ink).fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text(m.note).font(.callout).foregroundStyle(OB.ink2).lineLimit(1)
@@ -124,6 +167,9 @@ extension OnboardingView {
         switch s {
         case .checking, .unavailable:
             if speech.available && !speech.needsRuntime && !isStatic { ProgressView().controlSize(.small) }
+        case .missing where !m.downloadable, .failed where !m.downloadable:
+            Text("Not available yet").font(.callout).foregroundStyle(OB.ink2)
+                .obLabel("\(m.name): not available to download yet")
         case .missing, .failed:
             Button(s == .missing ? "Download" : "Try again") { download(m) }
                 .buttonStyle(OBSecondaryButton())

@@ -12,16 +12,16 @@ struct ShareConsent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(state.disclosureText)
-                .font(T.body).foregroundStyle(P.ink)
+                .font(T.body).foregroundStyle(P.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
                 .padding(.bottom, state.disclosureNewLine == nil ? 10 : 4)
             if let new = state.disclosureNewLine {
-                Text(new).font(T.callout.weight(.semibold)).foregroundStyle(P.ink).padding(.bottom, 10)
+                Text(new).font(T.callout.weight(.semibold)).foregroundStyle(P.text).padding(.bottom, 10)
             }
             if state.captureMode == .app {
                 HStack(spacing: 8) {
-                    Text("App to share").font(T.callout).foregroundStyle(P.ink2)
+                    Text("App to share").font(T.callout).foregroundStyle(P.text2)
                     Picker("", selection: $state.privateApp) {
                         Text("Pick an app").tag("")
                         ForEach(apps, id: \.self) { Text($0).tag($0) }
@@ -30,9 +30,9 @@ struct ShareConsent: View {
                     .accessibilityLabel("App to share in Private mode")
                 }
                 .padding(.bottom, 6)
-                Text(state.sendingText).font(T.callout).foregroundStyle(P.ink2).padding(.bottom, 12)
+                Text(state.sendingText).font(T.callout).foregroundStyle(P.text2).padding(.bottom, 12)
             } else {
-                Text(Disclosure.privateModeHint).font(T.callout).foregroundStyle(P.ink2).padding(.bottom, 12)
+                Text(Disclosure.privateModeHint).font(T.callout).foregroundStyle(P.text2).padding(.bottom, 12)
             }
             HStack(spacing: 10) {
                 Button("I understand") {
@@ -61,7 +61,7 @@ struct DisclosureView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 DropMark(size: 28)
-                Text("Before Glide starts").font(T.title).foregroundStyle(P.ink)
+                Text("Before Glide starts").font(T.title).foregroundStyle(P.text)
             }
             .padding(.bottom, 14)
             ShareConsent(state: state, accepted: done)

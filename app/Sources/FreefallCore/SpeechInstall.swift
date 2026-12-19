@@ -2,7 +2,7 @@ import Foundation
 
 extension LocalSpeechModel {
     /// The model onboarding suggests (local_speech.DEFAULT in the brain).
-    public static let defaultID = "parakeet:v3"
+    public static let defaultID = "whisper:small"
     public var isDefault: Bool { id == Self.defaultID }
 }
 

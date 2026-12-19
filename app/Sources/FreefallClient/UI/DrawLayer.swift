@@ -105,7 +105,7 @@ enum DrawMetrics {
 extension DrawItem {
     var color: Color {
         if let c = DrawColor.rgba(spec.color) { return Color(.sRGB, red: c.r, green: c.g, blue: c.b, opacity: c.a) }
-        return Theme.Palette.canopy
+        return Theme.Palette.accent
     }
 
     var lineWidth: CGFloat {
@@ -201,7 +201,8 @@ struct DrawLayerContent: View {
                         AnswerCard(text: item.spec.text ?? "", icon: item.spec.icon, accent: item.color,
                                    onClose: { onDismiss(item.id) })
                     } else {
-                        NoteCard(text: item.spec.text ?? "", icon: item.spec.icon, accent: item.color)
+                        NoteCard(text: item.spec.text ?? "", icon: item.spec.icon, accent: item.color,
+                                 onClose: { onDismiss(item.id) })
                             .frame(width: r.width, alignment: .leading)
                     }
                 }
@@ -372,7 +373,7 @@ enum DrawRenderer {
     }
 }
 
-/// A small capsule button on the answer card.
+/// A small capsule button on the answer card (22 pt capsule, 24 pt hit area).
 struct CardButton: View {
     let title: String?
     let symbol: String
@@ -385,11 +386,12 @@ struct CardButton: View {
             Image(systemName: symbol).font(.system(size: 10, weight: .bold))
             if let title { Text(title).font(Theme.Typography.caption) }
         }
-        .foregroundStyle(Theme.Palette.ink2)
+        .foregroundStyle(Theme.Palette.text2)
         .padding(.horizontal, title == nil ? 6 : 8)
         .frame(height: 22)
-        .background(Capsule().fill(Theme.Palette.ink.opacity(hover ? 0.12 : 0.06)))
-        .contentShape(Capsule())
+        .background(Capsule().fill(Theme.Palette.text.opacity(hover ? 0.12 : 0.06)))
+        .frame(minWidth: 24, minHeight: 24)
+        .contentShape(Rectangle())
         .onHover { hover = $0 }
         .onTapGesture(perform: action)
         .help(help)
@@ -406,14 +408,16 @@ struct NoteCard: View {
     let text: String
     let icon: String?
     let accent: Color
+    /// ✕: closes the note (in Guide, the steps card). Nil draws no ✕.
+    var onClose: (() -> Void)? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 5) {
                 Image(systemName: icon ?? "text.bubble.fill").foregroundStyle(accent).font(.system(size: 11, weight: .semibold))
-                Text("Glide").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.ink2)
+                Text("Glide").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.text2)
             }
             .frame(height: DrawMetrics.cardHeader - 4)
-            Text(text).font(Font(DrawMetrics.cardFont)).foregroundStyle(Theme.Palette.ink)
+            Text(text).font(Font(DrawMetrics.cardFont)).foregroundStyle(Theme.Palette.text)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
@@ -422,6 +426,14 @@ struct NoteCard: View {
         .padding(.vertical, 11)
         .overlay(alignment: .leading) {
             RoundedRectangle(cornerRadius: 2).fill(accent).frame(width: 3).padding(.vertical, 8).padding(.leading, 4)
+        }
+        .overlay(alignment: .topTrailing) {
+            // Over the header line, so the card keeps the size the click test measures.
+            if let onClose {
+                CardButton(title: nil, symbol: "xmark", help: "Close this note", action: onClose)
+                    .padding(.top, 4)
+                    .padding(.trailing, 4)
+            }
         }
         .floatingSurface(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
     }
@@ -440,7 +452,7 @@ struct AnswerCard: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: icon ?? "text.bubble.fill").foregroundStyle(accent).font(.system(size: 12, weight: .semibold))
-                Text("Glide").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.ink2)
+                Text("Glide").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.text2)
                 Spacer()
                 // Plain SwiftUI taps (no AppKit buttons): the same in the panel and in offscreen renders.
                 CardButton(title: copied ? "Copied" : "Copy", symbol: copied ? "checkmark" : "doc.on.doc", help: "Copy the answer") {
@@ -495,23 +507,23 @@ struct AnswerCard: View {
     @ViewBuilder func block(_ b: AnswerBlock) -> some View {
         switch b {
         case .heading(let level, let t):
-            inline(t).font(.system(size: level == 1 ? 15 : 13.5, weight: .semibold)).foregroundStyle(Theme.Palette.ink)
+            inline(t).font(.system(size: level == 1 ? 15 : 13.5, weight: .semibold)).foregroundStyle(Theme.Palette.text)
                 .padding(.top, 2)
         case .paragraph(let t):
-            inline(t).font(.system(size: 13)).foregroundStyle(Theme.Palette.ink).fixedSize(horizontal: false, vertical: true)
+            inline(t).font(.system(size: 13)).foregroundStyle(Theme.Palette.text).fixedSize(horizontal: false, vertical: true)
         case .bullet(let t):
             HStack(alignment: .firstTextBaseline, spacing: 7) {
                 Circle().fill(accent).frame(width: 5, height: 5).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
-                inline(t).font(.system(size: 13)).foregroundStyle(Theme.Palette.ink).fixedSize(horizontal: false, vertical: true)
+                inline(t).font(.system(size: 13)).foregroundStyle(Theme.Palette.text).fixedSize(horizontal: false, vertical: true)
             }
         case .numbered(let n, let t):
             HStack(alignment: .firstTextBaseline, spacing: 7) {
                 Text("\(n)").font(.system(size: 11, weight: .bold, design: .rounded)).foregroundStyle(.white)
                     .frame(width: 18, height: 18).background(Circle().fill(accent))
-                inline(t).font(.system(size: 13)).foregroundStyle(Theme.Palette.ink).fixedSize(horizontal: false, vertical: true)
+                inline(t).font(.system(size: 13)).foregroundStyle(Theme.Palette.text).fixedSize(horizontal: false, vertical: true)
             }
         case .code(let t):
-            Text(t).font(Theme.Typography.mono).foregroundStyle(Theme.Palette.ink)
+            Text(t).font(Theme.Typography.mono).foregroundStyle(Theme.Palette.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(8)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Theme.Palette.surfaceSunken))

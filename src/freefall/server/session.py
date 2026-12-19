@@ -419,6 +419,13 @@ class Session:
             self.status = value
             await self.emit("computer.label.updated", label=value)
 
+    async def progress(self, step, steps):
+        """A saved routine is on action `step` of `steps` (both from 1): the
+        app shows "2 of 4" beside the drop. Only a replay knows its plan, so
+        only a replay sends these fields; a planner run never does."""
+        self.status = "Working"
+        await self.emit("computer.label.updated", label="Working", step=step, steps=steps)
+
     async def request(self, key, kind, timeout, **data):
         future = self.pending[key] = asyncio.get_running_loop().create_future()
         try:

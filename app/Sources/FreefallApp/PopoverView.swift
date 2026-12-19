@@ -2,11 +2,17 @@ import FreefallClient
 import FreefallCore
 import SwiftUI
 
-/// Menu-bar popover: ask, pick a mode, watch the steps. Width 360.
+/// Menu-bar popover, width 360, in three zones that never move
+/// (design/glide-ui-rebuild-2026-12-19):
+/// top: header, the ask field, at most one notice;
+/// middle: what is happening (answer, the running task, Recent), scrolls;
+/// bottom: session settings (mode menu, Hands-free).
 struct PopoverView: View {
     @ObservedObject var state: AppState
     var openSettings: () -> Void = {}
     var openHistory: () -> Void = {}
+    /// The Glide menu (AppMenus.swift), shown under the ⋯ button.
+    var showMenu: () -> Void = {}
     /// The tallest the box may be on the screen it opens on
     /// (`CommandBox.maxHeight`); nil for previews and `--shot` renders.
     var maximumHeight: CGFloat?
@@ -27,27 +33,11 @@ struct PopoverView: View {
     var body: some View {
         VStack(spacing: 0) {
             header.padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 10)
-            if let note = state.brainNote, state.status != .connected {
-                brainProblem(note).padding(.horizontal, 14).padding(.bottom, 10)
-            }
-            if state.status == .connected {
-                sending.padding(.horizontal, 14).padding(.bottom, 10)
-            }
-            if let offer = state.modelOffer {
-                modelOffer(offer).padding(.horizontal, 14).padding(.bottom, 10)
-            }
-            askField.padding(.horizontal, 14)
-            talkHint.padding(.horizontal, 14).padding(.top, 6)
-            if let note = state.talkMovedNote ?? state.shortcutNote {
-                shortcutNotice(note, dismissable: state.talkMovedNote != nil).padding(.horizontal, 14).padding(.top, 6)
-            }
-            if let note = state.updateNote {
-                updateNotice(note).padding(.horizontal, 14).padding(.top, 6)
-            }
-            mode.padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 12)
+            askField.padding(.horizontal, 12)
+            notice.padding(.horizontal, 12)
             if maximumHeight != nil {
                 // Its natural height until the screen runs out; then only the
-                // answer, the steps and Recent scroll, and the controls stay.
+                // answer, the steps and Recent scroll; the field and the footer stay.
                 ScrollView {
                     activity.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { activityHeight = $0 }
                 }
@@ -56,54 +46,114 @@ struct PopoverView: View {
             } else {
                 activity
             }
-            Divider().overlay(P.hairline)
-            footer.padding(.horizontal, 14).padding(.vertical, 9)
+            footer
         }
         .frame(width: 360)
         .frame(maxHeight: maximumHeight)
         .fixedSize(horizontal: false, vertical: true)
         .background(P.surface.opacity(Theme.Accessibility.reduceTransparency ? 1 : 0))
+        .tint(P.accent)
+        .animation(Theme.Motion.soft, value: state.current?.id)
     }
 
-    private var activity: some View {
-        VStack(spacing: 0) {
-            if let a = state.answer {
-                Divider().overlay(P.hairline)
-                answerCard(a).padding(14)
-            }
-            if let t = state.current {
-                Divider().overlay(P.hairline)
-                now(t).padding(14)
-            }
-            Divider().overlay(P.hairline)
-            recent.padding(14)
-        }
-    }
+    // MARK: - Top: header, ask, one notice
 
     var statusText: (String, Color) {
         switch state.status {
-        case .off: return ("Not connected", P.ink3)
-        case .connecting: return ("Connecting", P.hold)
-        case .unreachable: return ("Not reachable", P.cutaway)
+        case .off: return ("Not connected", P.text3)
+        case .connecting: return ("Connecting", P.waiting)
+        case .unreachable: return ("Not reachable", P.danger)
         case .connected:
             let s = state.menuBarActivity.displayLabel
-            return s == .idle ? ("Ready", P.landed) : (s.word, s.dot)
+            return s == .idle ? ("Ready", P.success) : (s.word, s.dot)
+        }
+    }
+
+    var header: some View {
+        HStack(spacing: 7) {
+            DropMark(size: 15)
+            Text("Glide").font(T.headline).foregroundStyle(P.text)
+            Spacer()
+            HStack(spacing: 5) {
+                Circle().fill(statusText.1).frame(width: 6, height: 6)
+                Text(statusText.0).font(T.caption).foregroundStyle(P.text2)
+            }
+            .accessibilityElement(children: .combine)
+            .help(state.status == .connected ? state.sendingText : "")
+            Button(action: showMenu) {
+                Image(systemName: "ellipsis").font(.system(size: 12, weight: .semibold)).foregroundStyle(P.text2).frame(width: 26, height: 26)
+                    .glassControl(Circle(), fallback: P.surfaceSunken)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Settings, History, Help and more")
+            .accessibilityLabel("More")
+        }
+    }
+
+    /// The talk shortcut lives in the placeholder (design decision, 2026-12-19).
+    var placeholder: String { "Ask Glide, or hold \(state.companion.talk.display) to talk" }
+
+    var askField: some View {
+        let busy = state.current != nil
+        return HStack(spacing: 8) {
+            Button { state.listening ? state.stopListening() : state.startListening() } label: {
+                Image(systemName: "mic.fill").font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(state.listening ? .white : P.text2)
+                    .frame(width: 28, height: 28)
+                    .glassControl(Circle(), tint: state.listening ? P.accent : nil, fallback: P.surfaceSunken)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(state.listening ? "Stop listening" : "Talk")
+            .help("Talk: hold \(state.companion.talk.display) from any app")
+            TextField(placeholder, text: $state.draft)
+                .textFieldStyle(.plain)
+                .font(.system(size: 14))
+                .foregroundStyle(P.text)
+                .focused($askFocused)
+                .onSubmit { state.ask(state.draft) }
+                .accessibilityHint("Hold \(state.companion.talk.words) to talk from any app")
+            Image(systemName: "return").font(.system(size: 10, weight: .semibold)).foregroundStyle(P.text3)
+                .frame(width: 20, height: 18)
+                .background(RoundedRectangle(cornerRadius: 5).stroke(P.line, lineWidth: 1))
+                .opacity(state.draft.isEmpty ? 0.6 : 1)
+                .accessibilityHidden(true)
+        }
+        .padding(.leading, 7)
+        .padding(.trailing, 10)
+        .frame(height: 42)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(P.surface.opacity(Theme.Glass.live ? 0.7 : 1)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .stroke(askFocused ? P.accent.opacity(0.55) : (busy ? P.line : P.accent.opacity(0.25)), lineWidth: askFocused ? 1.5 : 1))
+        .opacity(busy && !askFocused ? 0.7 : 1)
+    }
+
+    /// One notice at most, the most urgent: brain problem, model offer,
+    /// shortcut, hidden icon, update.
+    @ViewBuilder var notice: some View {
+        if let note = state.brainNote, state.status != .connected {
+            brainProblem(note).noticeCard(tint: { if case .unreachable = state.status { return P.danger }; return nil }()).padding(.top, 10)
+        } else if let offer = state.modelOffer {
+            modelOffer(offer).noticeCard(tint: P.waiting).padding(.top, 10)
+        } else if let note = state.talkMovedNote ?? state.shortcutNote {
+            shortcutNotice(note, dismissable: state.talkMovedNote != nil).noticeCard(tint: nil).padding(.top, 10)
+        } else if state.menuBarIconHidden {
+            hiddenIconNotice.noticeCard(tint: nil).padding(.top, 10)
+        } else if let note = state.updateNote {
+            updateNotice(note).noticeCard(tint: nil).padding(.top, 10)
         }
     }
 
     /// Why the brain is not there, in plain words, with a retry.
     func brainProblem(_ note: String) -> some View {
         let failed: Bool = { if case .unreachable = state.status { return true }; return false }()
-        return HStack(alignment: .top, spacing: 8) {
-            if failed {
-                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(P.cutaway)
-            } else {
-                ProgressView().controlSize(.mini)
-            }
-            Text(note).font(T.callout).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
+        return HStack(alignment: .center, spacing: 8) {
+            if !failed { ProgressView().controlSize(.mini) }
+            Text(note).font(T.callout).foregroundStyle(P.text).fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
             Spacer(minLength: 0)
-            if failed { Button("Retry") { state.connect() }.buttonStyle(LinkButton()) }
+            if failed { Button("Retry") { state.connect() }.buttonStyle(PrimaryButton()) }
         }
         .accessibilityElement(children: .combine)
     }
@@ -111,104 +161,32 @@ struct PopoverView: View {
     /// The selected model cannot do real work (the Demo model, or no key):
     /// say so plainly and offer one click to a model that can.
     func modelOffer(_ offer: ModelChoice.Offer) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(P.hold)
-                Text(offer.note).font(T.callout).foregroundStyle(P.ink).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
+        VStack(alignment: .leading, spacing: 9) {
+            Group {
+                if demoOnly {
+                    Text("Demo model. ").font(T.headline) + Text("It plans but never clicks.").font(T.callout)
+                } else {
+                    Text(offer.note).font(T.callout)
+                }
             }
-            .accessibilityElement(children: .combine)
-            HStack(spacing: 10) {
+            .foregroundStyle(P.text).fixedSize(horizontal: false, vertical: true)
+            .help(offer.note)
+            .accessibilityLabel(offer.note)
+            HStack(spacing: 12) {
                 Button(offer.title) { if !state.acceptModelOffer() { openSettings() } }.buttonStyle(PrimaryButton())
                 if offer.provider != nil {
                     Button("Other models") { openSettings() }.buttonStyle(LinkButton())
                 }
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surfaceSunken))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).stroke(P.hold.opacity(0.6), lineWidth: 1))
         .onAppear { if state.chatgptSignIn == .unchecked { state.checkChatGPTPlan() } }
     }
 
-    /// What streams, and to whom, while connected.
-    var sending: some View {
-        HStack(spacing: 6) {
-            Circle().fill(P.canopy).frame(width: 6, height: 6)
-            Text(state.sendingText).font(T.callout).foregroundStyle(P.ink2).lineLimit(2)
-            Spacer(minLength: 0)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    var header: some View {
-        HStack(spacing: 8) {
-            DropMark(size: 16)
-            Text("Glide").font(T.headline).foregroundStyle(P.ink)
-            Spacer()
-            HStack(spacing: 5) {
-                Circle().fill(statusText.1).frame(width: 6, height: 6)
-                Text(statusText.0).font(T.caption).foregroundStyle(P.ink2)
-            }
-            .accessibilityElement(children: .combine)
-            Button(action: openSettings) {
-                Image(systemName: "gearshape").font(.system(size: 13)).foregroundStyle(P.ink2).frame(width: 24, height: 24)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Settings")
-        }
-    }
-
-    var askField: some View {
-        HStack(spacing: 8) {
-            Button { state.listening ? state.stopListening() : state.startListening() } label: {
-                ZStack {
-                    Circle().fill(state.listening ? P.canopy : Color.clear)
-                    Circle().stroke(state.listening ? Color.clear : P.canopy, lineWidth: 1.2)
-                    Image(systemName: "mic.fill").font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(state.listening ? .white : P.canopy)
-                }
-                .frame(width: 28, height: 28)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(state.listening ? "Stop listening" : "Talk")
-            .help("Talk: hold \(state.companion.talk.display)")
-            TextField("Ask Glide to do something", text: $state.draft)
-                .textFieldStyle(.plain)
-                .font(T.body)
-                .foregroundStyle(P.ink)
-                .focused($askFocused)
-                .onSubmit { state.ask(state.draft) }
-        }
-        .padding(.leading, 6)
-        .padding(.trailing, 8)
-        .frame(height: 40)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.field).fill(P.surfaceSunken))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.field).stroke(askFocused ? P.canopy.opacity(0.6) : P.hairline, lineWidth: askFocused ? 1.5 : 0.5))
-    }
-
-    /// The talk shortcut, in words, right under the field (users asked for a
-    /// shortcut that already existed), plus the instant commands.
-    var talkHint: some View {
-        HStack(spacing: 6) {
-            Text("Hold").font(T.caption).foregroundStyle(P.ink2)
-            Keycap(text: state.companion.talk.display)
-            Text("to talk from any app").font(T.caption).foregroundStyle(P.ink2)
-            Spacer(minLength: 4)
-            Text("Instant: \u{201C}scroll down\u{201D}").font(T.caption).foregroundStyle(P.ink3).lineLimit(1)
-                .help("Instant commands need no model: " + Glide.instantExamples.joined(separator: ", "))
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Talk shortcut: hold \(state.companion.talk.words), from any app")
-    }
-
-    /// Under the talk hint: the shortcut was changed for this Mac, or the
-    /// chosen one is held by macOS or another app (also in Settings > Shortcuts).
+    /// The shortcut was changed for this Mac, or the chosen one is held by
+    /// macOS or another app (also in Settings > Shortcuts).
     func shortcutNotice(_ note: String, dismissable: Bool) -> some View {
-        HStack(alignment: .top, spacing: 6) {
-            Image(systemName: "keyboard").font(.system(size: 10)).foregroundStyle(P.hold)
-            Text(note).font(T.caption).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .center, spacing: 8) {
+            Text(note).font(T.callout).foregroundStyle(P.text).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if dismissable {
                 Button("OK") { state.talkMovedNote = nil }.buttonStyle(LinkButton())
@@ -220,52 +198,50 @@ struct PopoverView: View {
 
     /// The opt-in daily check found a newer release: it only tells, the user downloads.
     func updateNotice(_ note: String) -> some View {
-        HStack(alignment: .top, spacing: 6) {
-            Image(systemName: "arrow.down.circle").font(.system(size: 10)).foregroundStyle(P.sky)
-            Text(note).font(T.caption).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .center, spacing: 8) {
+            Text(note).font(T.callout).foregroundStyle(P.text).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            Button("Download…") { state.openUpdate() }.buttonStyle(LinkButton())
             Button("Later") { state.updateNote = nil }.buttonStyle(LinkButton())
+            Button("Download…") { state.openUpdate() }.buttonStyle(LinkButton())
         }
         .accessibilityElement(children: .contain)
     }
 
-    /// Live: always-on voice + screen session (README: Live mode).
-    var liveToggle: some View {
-        HStack(spacing: 8) {
-            Circle().fill(state.live ? P.canopy : P.ink3).frame(width: 6, height: 6)
-            let handsFree = LiveProviders.isHandsFree(LiveProviders.forApp(state.liveProvider))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(handsFree ? "Hands-free" : "Live").font(T.label).foregroundStyle(P.ink)
-                Text(handsFree
-                     ? (state.live ? "Listening for \u{201C}\(state.wakeName), \u{2026}\u{201D}" : "Say \u{201C}\(state.wakeName), \u{2026}\u{201D} instead of holding keys")
-                     : (state.live ? (state.liveDetail ?? "Listening and watching") : "Talk while it watches and acts"))
-                    .font(T.caption).foregroundStyle(P.ink2).lineLimit(1)
-            }
-            Spacer()
-            Toggle("", isOn: Binding(get: { state.live }, set: { state.setLive($0) }))
-                .toggleStyle(.switch).controlSize(.small).labelsHidden()
-                .accessibilityLabel(handsFree ? "Hands-free" : "Live mode")
+    /// macOS hides the menu-bar icon (System Settings > Menu Bar, or no room): say so
+    /// here, since the box was then opened from the Dock, Spotlight or the shortcut.
+    var hiddenIconNotice: some View {
+        HStack(alignment: .center, spacing: 8) {
+            Text("macOS is hiding Glide's menu-bar icon.").font(T.callout).foregroundStyle(P.text)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button("Show It…") { NSWorkspace.shared.open(SettingsView.menuBarSettings) }.buttonStyle(LinkButton())
         }
+        .accessibilityElement(children: .contain)
     }
 
-    var mode: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            liveToggle.padding(.bottom, 3)
-            ModeSegments(mode: $state.mode, driveAllowed: state.driveConsent)
-            Text(BrainLaunch.provider(named: state.provider).scripted && state.mode != .guide
-                 ? "The Demo model always runs as a dry run (or Guide): it plans and clicks nothing."
-                 : state.mode.note).font(T.callout).foregroundStyle(P.ink2)
-                .animation(Theme.Motion.snappy, value: state.mode)
+    // MARK: - Middle: what is happening
+
+    private var activity: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if let a = state.answer { answerCard(a) }
+            if let t = state.current { now(t) }
+            recent
         }
+        .padding(.horizontal, 12)
+        .padding(.top, 14)
+        .padding(.bottom, 12)
     }
 
     /// The latest answer in words: copy it, or type it into the field you were in.
     func answerCard(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionHeader(text: state.answerIsProblem ? "What happened" : "Answer",
-                          trailing: AnyView(Button("Dismiss") { state.answer = nil }.buttonStyle(LinkButton())))
-            Text(text).font(T.body).foregroundStyle(P.ink).lineLimit(6).textSelection(.enabled)
+            HStack {
+                Text(state.answerIsProblem ? "What happened" : "Answer").font(T.caption).foregroundStyle(P.text2)
+                Spacer()
+                Button { state.answer = nil } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
+                    .buttonStyle(.plain).foregroundStyle(P.text2).accessibilityLabel("Dismiss")
+            }
+            Text(text).font(T.body).foregroundStyle(P.text).lineLimit(6).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 8) {
                 Button("Copy") { state.copyAnswer() }.buttonStyle(SecondaryButton())
@@ -277,106 +253,189 @@ struct PopoverView: View {
                         .help(DiagnosticReport.contents)
                 }
                 Spacer()
-                if let note = state.answerNote { Text(note).font(T.caption).foregroundStyle(P.ink2) }
+                if let note = state.answerNote { Text(note).font(T.caption).foregroundStyle(P.text2) }
             }
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surfaceSunken))
+        .padding(12)
+        .card()
     }
 
+    /// The running task: title, time, Stop, then its steps. A step that waits
+    /// for an OK can be approved here as on the screen (same safety checks).
     func now(_ t: TaskRecord) -> some View {
         TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
-            VStack(alignment: .leading, spacing: 8) {
-                SectionHeader(text: "Now")
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack {
-                        Text(t.title).font(T.headline).foregroundStyle(P.ink).lineLimit(1)
-                        Spacer()
-                        Text(elapsed(t.duration)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink2)
-                        Button { state.stop() } label: {
-                            HStack(spacing: 4) {
-                                RoundedRectangle(cornerRadius: 1.5).fill(P.cutaway).frame(width: 7, height: 7)
-                                Text("Stop").font(T.label).foregroundStyle(P.ink)
-                            }
-                            .padding(.horizontal, 7).frame(height: 22)
-                            .background(Capsule().fill(P.surface))
-                            .overlay(Capsule().stroke(P.hairlineStrong, lineWidth: 0.5))
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 8) {
+                    Text(t.title).font(T.headline).foregroundStyle(P.text).lineLimit(1)
+                    Spacer()
+                    Text(elapsed(t.duration)).font(T.callout.monospacedDigit()).foregroundStyle(P.text2)
+                    Button { state.stop() } label: {
+                        HStack(spacing: 5) {
+                            RoundedRectangle(cornerRadius: 1.5).fill(P.danger).frame(width: 7, height: 7)
+                            Text("Stop").font(T.label).foregroundStyle(P.text)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Stop task")
+                        .padding(.horizontal, 9).frame(height: 24)
+                        .background(Capsule().fill(P.text.opacity(0.06)))
+                        .contentShape(Capsule())
                     }
-                    .padding(.bottom, 8)
-                    ZStack(alignment: .topLeading) {
-                        Rectangle().fill(P.hairlineStrong).frame(width: 1).padding(.leading, 7.5).padding(.vertical, 8)
-                        VStack(alignment: .leading, spacing: 0) {
-                            ForEach(t.steps) { s in
-                                stepRow(s, time: ctx.date.timeIntervalSinceReferenceDate)
-                                    .transition(.move(edge: .top).combined(with: .opacity))
-                            }
-                        }
+                    .buttonStyle(.plain)
+                    .help("Stop the task (or press Esc twice)")
+                    .accessibilityLabel("Stop task")
+                }
+                .padding(.bottom, 8)
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(t.steps) { s in
+                        stepRow(s, time: ctx.date.timeIntervalSinceReferenceDate)
+                            .transition(.move(edge: .top).combined(with: .opacity))
                     }
                 }
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surfaceSunken))
-                .animation(Theme.Motion.soft, value: t.steps)
             }
+            .padding(12)
+            .card()
+            .animation(Theme.Motion.soft, value: t.steps)
         }
     }
 
     func stepRow(_ s: Step, time: Double) -> some View {
-        HStack(spacing: 8) {
-            StepGlyph(status: s.status, time: time).background(Circle().fill(P.surfaceSunken))
+        HStack(spacing: 9) {
+            StepGlyph(status: s.status, time: time)
             Text(s.text).font(s.status == .active || s.status == .waiting ? T.headline : T.body)
-                .foregroundStyle(s.status == .todo ? P.ink3 : P.ink).lineLimit(1)
+                .foregroundStyle(s.status == .todo ? P.text3 : (s.status == .done ? P.text2 : P.text)).lineLimit(1)
             Spacer()
             if s.status == .waiting {
-                Text("in \(state.countdown) s").font(T.mono).foregroundStyle(P.hold)
-            } else if s.totalMs > 0 {
-                Text(String(format: "%.1f s", s.totalMs / 1000)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink3)
+                Text("skips in \(state.countdown) s").font(T.caption).foregroundStyle(P.waitingDeep)
+                if state.overlay.model.confirm != nil {
+                    Button("Now") { state.overlay.model.answerConfirm(true, source: .click) }
+                        .buttonStyle(PrimaryButton())
+                        .controlSize(.small)
+                        .help("Do this step now. Esc or no answer skips it.")
+                }
             }
         }
-        .frame(height: 24)
+        .frame(minHeight: 26)
         .accessibilityElement(children: .combine)
-        .accessibilityValue("\(s.status.rawValue), \(String(format: "%.1f", s.totalMs / 1000)) seconds")
+        .accessibilityValue(s.status.rawValue)
     }
 
     var recent: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            SectionHeader(text: "Recent", trailing: AnyView(Button("See all", action: openHistory).buttonStyle(LinkButton())))
-            if state.recent.isEmpty {
-                Text("Nothing yet. Ask for something above.").font(T.callout).foregroundStyle(P.ink2).frame(height: 26)
+        let rows = Array(state.recent.prefix(state.current == nil ? 3 : 2))
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Recent").font(T.caption).foregroundStyle(P.text2)
+                Spacer()
+                Button("See all", action: openHistory).buttonStyle(.plain).font(T.caption).foregroundStyle(P.text2)
             }
-            ForEach(state.recent) { t in
+            .padding(.horizontal, 4).padding(.bottom, 4)
+            if rows.isEmpty {
+                Text("Nothing yet.").font(T.callout).foregroundStyle(P.text3).padding(.horizontal, 4).frame(height: 30)
+            }
+            ForEach(Array(rows.enumerated()), id: \.element.id) { i, t in
+                if i > 0 { Divider().overlay(P.line) }
                 HStack(spacing: 8) {
-                    StepGlyph(status: t.landed ? .done : .failed)
-                    Text(t.title).font(T.body).foregroundStyle(P.ink).lineLimit(1).truncationMode(.middle)
+                    if !t.landed { StepGlyph(status: .failed) }
+                    Text(t.title).font(T.body).foregroundStyle(P.text).lineLimit(1).truncationMode(.middle)
                     Spacer()
-                    Text(formatDuration(t.duration)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink3)
-                    Text(ago(t.started)).font(T.caption).foregroundStyle(P.ink3).frame(width: 34, alignment: .trailing)
+                    Text(ago(t.started)).font(T.caption.monospacedDigit()).foregroundStyle(P.text3)
                 }
-                .frame(height: 26)
+                .padding(.horizontal, 4)
+                .frame(height: 32)
                 .accessibilityElement(children: .combine)
+                .accessibilityValue(t.landed ? "" : "did not finish")
             }
         }
     }
 
+    // MARK: - Bottom: session settings
+
     var footer: some View {
-        HStack(spacing: 14) {
-            Button("History", action: openHistory).buttonStyle(LinkButton())
-            Button("Settings", action: openSettings).buttonStyle(LinkButton())
-            Spacer()
-            Button("Quit") { NSApp.terminate(nil) }.buttonStyle(LinkButton())
+        HStack(spacing: 10) {
+            modeMenu
+            handsFree
+            Spacer(minLength: 0)
         }
+        .padding(.horizontal, 10)
+        .frame(height: 44)
+        .overlay(alignment: .top) { Divider().overlay(P.line) }
     }
+
+    var demoOnly: Bool { BrainLaunch.provider(named: state.provider).scripted }
+
+    /// The mode, with each mode's note inside the menu instead of on the panel.
+    var modeMenu: some View {
+        Menu {
+            Picker("Mode", selection: $state.mode) {
+                ForEach(InputMode.allCases, id: \.self) { m in
+                    let blocked = m == .drive && !state.driveConsent
+                    Button {} label: {
+                        Text(m.title)
+                        Text(blocked ? "Uses your real mouse and keyboard. Turn on in Settings › Safety." : m.note)
+                    }
+                    .tag(m)
+                    .disabled(blocked)
+                }
+            }
+            .pickerStyle(.inline)
+            if demoOnly {
+                Divider()
+                Text("The Demo model always runs as a dry run (or Guide).")
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "slider.horizontal.3").font(.system(size: 11, weight: .medium)).foregroundStyle(P.text2)
+                Text(state.mode.title).font(.system(size: 12, weight: .medium)).foregroundStyle(P.text)
+            }
+            .padding(.horizontal, 10).frame(height: 26)
+            .glassControl(Capsule(), fallback: P.surfaceSunken)
+            .contentShape(Capsule())
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help(demoOnly && state.mode != .guide ? "The Demo model always runs as a dry run (or Guide): it plans and clicks nothing." : state.mode.note)
+        .accessibilityLabel("Mode: \(state.mode.title)")
+    }
+
+    /// Hands-free (wake word) or Live, whichever the voice setup gives.
+    var handsFree: some View {
+        let isHandsFree = LiveProviders.isHandsFree(LiveProviders.forApp(state.liveProvider))
+        let name = isHandsFree ? "Hands-free" : "Live"
+        return Toggle(isOn: Binding(get: { state.live }, set: { state.setLive($0) })) {
+            Text(name).font(.system(size: 12, weight: .medium)).foregroundStyle(P.text)
+        }
+        .toggleStyle(.switch).controlSize(.mini)
+        .fixedSize()
+        .help(isHandsFree
+              ? (state.live ? "Listening for \u{201C}\(state.wakeName), \u{2026}\u{201D}" : "Say \u{201C}\(state.wakeName), \u{2026}\u{201D} instead of holding keys. Wake word in Settings › Voice.")
+              : (state.live ? (state.liveDetail ?? "Listening and watching") : "Talk while it watches and acts"))
+        .accessibilityLabel(name)
+    }
+
+    // MARK: - Helpers
 
     func elapsed(_ s: Double) -> String { String(format: "%d:%02d", Int(s) / 60, Int(s) % 60) }
 
     func ago(_ d: Date) -> String {
         let s = Date().timeIntervalSince(d)
-        if s < 3600 { return "\(max(1, Int(s / 60))) m" }
+        if s < 3600 { return "\(max(1, Int(s / 60))) min" }
         if s < 86400 { return "\(Int(s / 3600)) h" }
         let f = DateFormatter()
         f.dateFormat = "EEE"
         return f.string(from: d)
+    }
+}
+
+private extension View {
+    /// A content card in the middle zone: plain, never glass (HIG: no glass in content).
+    func card() -> some View {
+        background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(P.surface.opacity(Theme.Glass.live ? 0.75 : 1)))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(P.line, lineWidth: 0.5))
+    }
+
+    /// The one notice slot under the field.
+    func noticeCard(tint: Color?) -> some View {
+        padding(.horizontal, 12).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill((tint ?? P.text).opacity(tint == nil ? 0.05 : 0.12)))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke((tint ?? P.text).opacity(tint == nil ? 0.10 : 0.35), lineWidth: 0.5))
+            .transition(.move(edge: .top).combined(with: .opacity))
     }
 }

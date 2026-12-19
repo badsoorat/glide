@@ -33,34 +33,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// "Check for Updates…" or turns on the daily check.
     var updates: UpdateController?
     let updateItem = NSMenuItem(title: "Check for Updates…", action: nil, keyEquivalent: "")
-
-    /// An accessory app shows no menu bar, but AppKit still finds the editing shortcuts
-    /// (Cmd+V, Cmd+C, Cmd+A, Cmd+Z) through the main menu's key equivalents. Without one,
-    /// nothing sends them to the focused field, so a key could not be pasted.
-    func installMenu() {
-        let main = NSMenu()
-        let appItem = NSMenuItem()
-        let appMenu = NSMenu()
-        updateItem.target = updates
-        updateItem.action = #selector(UpdateController.menuAction)
-        appMenu.addItem(updateItem)
-        appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Quit Glide", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        appItem.submenu = appMenu
-        main.addItem(appItem)
-        let editItem = NSMenuItem()
-        let edit = NSMenu(title: "Edit")
-        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
-        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
-        edit.addItem(.separator())
-        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-        editItem.submenu = edit
-        main.addItem(editItem)
-        NSApp.mainMenu = main
-    }
+    /// Settings: a standard toolbar-of-panes window, made on first open.
+    var settings: SettingsWindowController?
+    private var iconWatch: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ n: Notification) {
         // Apps a crashed or killed run asked for their accessibility tree go back first.
@@ -82,7 +57,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         item.button?.action = #selector(togglePopover)
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         item.button?.setAccessibilityLabel("Glide")
+        item.behavior = []  // only Settings removes it, never a Command-drag out of the menu bar
         statusItem = item
+        state.placesChanged = { [weak self] in self?.applyPlaces() }
+        state.openSettingsPane = { [weak self] pane in self?.showSettings(pane) }
+        applyPlaces()
 
         popover.behavior = .transient
         popover.delegate = self
@@ -102,6 +81,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
 
         state.runOnboarding = { [weak self] in self?.rerunOnboarding() }
+        // "Details" on an error beside the drop opens the task in the panel.
+        state.overlay.model.onDetails = { [weak self] in self?.openCommandBox() }
         state.shortcutsChanged = { [weak self] in self?.registerShortcuts() }
         registerShortcuts()
         state.recordStatus()  // what `freefall-client doctor` reports for this app, not for a terminal
@@ -117,6 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 guard let self else { return }
                 if self.state.modelOffer != nil, self.state.chatgptSignIn == .unchecked { self.state.checkChatGPTPlan() }
                 self.state.connect()
+                if self.state.liveAtLaunch { self.state.setLive(true) }
             }
         }
     }
@@ -124,14 +106,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// Settings > General > Run onboarding again: a fresh flow from the welcome.
     /// The consent already given stays; the disclosure page asks again only for a new company.
     func rerunOnboarding() {
-        windows["settings"]?.close()
+        settings?.window?.close()
         windows["onboarding"]?.close()
         windows["onboarding"] = nil
         show("onboarding")
     }
 
-    /// Opening Glide again (Dock, Finder, Spotlight) opens the command box,
-    /// so it is reachable even when the menu-bar icon hides behind the notch.
+    /// Opening Glide again (Dock icon, Finder, Spotlight) opens the command box,
+    /// so it is reachable even when macOS hides the menu-bar icon.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !state.onboarded { show("onboarding") } else { openCommandBox() }
         return false
@@ -165,8 +147,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func commandView(on screen: NSScreen) -> PopoverView {
-        PopoverView(state: state, openSettings: { [weak self] in self?.show("settings") },
+        PopoverView(state: state, openSettings: { [weak self] in self?.showSettings(nil) },
                     openHistory: { [weak self] in self?.show("history") },
+                    showMenu: { [weak self] in self?.popUpGlideMenu() },
                     maximumHeight: CommandBox.maxHeight(visibleFrame: screen.visibleFrame))
     }
 
@@ -238,19 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let screens = NSScreen.screens
         let pointer = CommandBox.visibleFrame(at: NSEvent.mouseLocation, screens: screens.map { ($0.frame, $0.visibleFrame) })
         guard let screen = screen ?? screens.first(where: { $0.visibleFrame == pointer }) ?? NSScreen.main else { return }
-        let host = NSHostingController(rootView: commandView(on: screen).background(P.surface))
-        host.sizingOptions = [.preferredContentSize]
-        host.view.setFrameSize(host.preferredContentSize)  // placed from its real size, as the popover
-        let p = NSPanel(contentViewController: host)
-        p.styleMask = [.titled, .closable, .fullSizeContentView]
-        p.title = "Glide"
-        p.titleVisibility = .hidden
-        p.titlebarAppearsTransparent = true
-        p.level = .floating
-        p.hidesOnDeactivate = false
-        p.isReleasedWhenClosed = false
-        p.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        p.setAccessibilityLabel("Glide command box")
+        let p = CommandBoxWindow.make(commandView(on: screen))
         p.setFrameOrigin(CommandBox.floatingOrigin(size: p.frame.size, visibleFrame: screen.visibleFrame))
         stopPanelWatch()
         let center = NotificationCenter.default
@@ -353,7 +324,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         guard let b = statusItem?.button else { return }
         if let e = NSApp.currentEvent, e.type == .rightMouseUp || e.modifierFlags.contains(.control) {
             popover.performClose(nil)
-            statusMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: b.bounds.height + 4), in: b)
+            glideMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: b.bounds.height + 4), in: b)
             return
         }
         if popover.isShown {
@@ -365,31 +336,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
-    /// Right-click (or Control-click) on the menu-bar icon.
-    func statusMenu() -> NSMenu {
-        let m = NSMenu()
-        m.autoenablesItems = false
-        if let u = updates {
-            let check = NSMenuItem(title: u.menuTitle, action: #selector(UpdateController.menuAction), keyEquivalent: "")
-            check.target = u
-            check.isEnabled = u.menuEnabled
-            m.addItem(check)
-            if let old = u.installer.rollbackVersion {
-                let back = NSMenuItem(title: "Go back to Glide \(old)…", action: #selector(UpdateController.rollbackAction),
-                                      keyEquivalent: "")
-                back.target = u
-                m.addItem(back)
-            }
-            m.addItem(.separator())
+    /// Settings > General: the Dock icon (and with it the menu bar) and the
+    /// menu-bar icon. When macOS hides the icon, Glide says so (state.menuBarIconHidden).
+    func applyPlaces() {
+        let regular = state.showInDock
+        if (NSApp.activationPolicy() == .regular) != regular {
+            NSApp.setActivationPolicy(regular ? .regular : .accessory)
+            if regular { NSApp.activate(ignoringOtherApps: true) }
         }
-        let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsWindow), keyEquivalent: ",")
-        settings.target = self
-        m.addItem(settings)
-        m.addItem(withTitle: "Quit Glide", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        return m
+        statusItem?.isVisible = state.showInMenuBar
+        if let o = iconWatch { NotificationCenter.default.removeObserver(o) }
+        iconWatch = nil
+        if let w = statusItem?.button?.window {
+            iconWatch = NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification,
+                                                               object: w, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.checkMenuBarIcon() }
+            }
+        }
+        // The menu bar settles after launch; look again once it has.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.checkMenuBarIcon() }
     }
 
-    @objc func openSettingsWindow() { show("settings") }
+    func checkMenuBarIcon() {
+        guard state.showInMenuBar else { state.menuBarIconHidden = false; return }
+        let visible = statusItem?.button?.window?.occlusionState.contains(.visible) ?? false
+        if state.menuBarIconHidden == visible { state.menuBarIconHidden = !visible }
+    }
+
+    /// Settings, on `pane` or else the pane open last.
+    func showSettings(_ pane: SettingsPane?) {
+        popover.performClose(nil)
+        let c = settings ?? SettingsWindowController(state: state)
+        settings = c
+        if let pane { c.select(pane) }
+        c.showWindow(nil)
+        c.window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
 
     /// The app menu's update item follows the update phase (title, progress, enabled).
     func refreshUpdateItem() {
@@ -399,6 +382,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func show(_ name: String) {
+        if name == "settings" { showSettings(nil); return }
         popover.performClose(nil)
         if let w = windows[name] {
             w.makeKeyAndOrderFront(nil)
@@ -432,10 +416,11 @@ enum AppWindows {
                                               permissionsGranted: PermissionsModel.allGranted))
             view = AnyView(OnboardingView(state: state, flow: flow, finish: onboardingDone))
             style.insert(.fullSizeContentView)
-        case "settings":
-            view = AnyView(SettingsView(state: state))
-            title = "Settings"
-            style.insert(.fullSizeContentView)
+        case "settings", _ where name.hasPrefix("settings-"):
+            // `--shot settings-voice` and the like: the real Settings window on one pane.
+            let c = SettingsWindowController(state: state)
+            if let pane = SettingsPane(rawValue: String(name.dropFirst("settings-".count))) { c.select(pane) }
+            return c.window!
         case "history":
             view = AnyView(HistoryView(state: state))
             title = "History"
@@ -446,7 +431,7 @@ enum AppWindows {
         default:
             view = AnyView(PopoverView(state: state).background(.regularMaterial))
         }
-        let host = NSHostingController(rootView: view)
+        let host = NSHostingController(rootView: view.tint(P.accent))
         let w = NSWindow(contentViewController: host)
         w.styleMask = style
         w.title = title
@@ -454,7 +439,7 @@ enum AppWindows {
             w.titlebarAppearsTransparent = true
             w.titleVisibility = .hidden
         }
-        if name == "settings" || name == "history" {
+        if name == "history" {
             // Quiet chrome like the mock: no visible title, content runs under the bar.
             w.titleVisibility = .hidden
             w.titlebarAppearsTransparent = true
@@ -480,7 +465,7 @@ enum StatusIcon {
             NSColor.black.setStroke()
             p.stroke()
             if running {
-                NSColor(srgbRed: 1, green: 0.384, blue: 0.2, alpha: 1).setFill()
+                NSColor(hex: Theme.Hex.accent.light).setFill()
                 NSBezierPath(ovalIn: NSRect(x: 13, y: 13, width: 4, height: 4)).fill()
             }
             return true

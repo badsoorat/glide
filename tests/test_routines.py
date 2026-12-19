@@ -114,6 +114,8 @@ def test_save_then_replay_uses_the_current_elements_and_zero_planner_requests(tm
             assert any(e["type"] == "turn" for e in read_run(first.session.telemetry.path))
             assert done["state"] == "done" and done["routine"] == search().candidate("done").payload()
             assert first.data("session.created")[0]["routines"] is True
+            # A planner run has no plan to count: no "2 of 4" from it.
+            assert not any("step" in d for d in first.data("computer.label.updated"))
 
         async with app(tmp_path, monkeypatch) as second:
             await second.register(done["routine"])
@@ -122,6 +124,10 @@ def test_save_then_replay_uses_the_current_elements_and_zero_planner_requests(tm
             replay = await second.ask(" RUN   Weekly Report ")
             assert replay["state"] == "done" and "routine" not in replay
             assert second.lines == ['type #9 "Jev"', "press #8"]
+            # The replay counts its actions for the app's "1 of 2", "2 of 2".
+            steps = [(d["step"], d["steps"]) for d in second.data("computer.label.updated") if "step" in d]
+            assert steps == [(1, 2), (2, 2)]
+            assert all(d["label"] == "Working" for d in second.data("computer.label.updated") if "step" in d)
             assert [c["element"]["table"] for c in second.commands] == ["table2", "table3"]
             assert all(c["mode"] == "dry-run" for c in second.commands)
             assert len(second.data("computer.safety.finished")) == len(second.data("clock.report")) == 2

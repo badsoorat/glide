@@ -57,54 +57,99 @@ public final class DemoCard: ObservableObject {
     public init() {}
 }
 
-/// Every buddy state side by side, with its pill, like the design strip.
+/// Every buddy state side by side, with its capsule, like the design strip.
 public struct BuddySheetView: View {
     public init() {}
-    let states: [(BuddyState, String, String)] = [
-        (.idle, "Idle", "Follows your cursor"),
-        (.listening, "Listening", "Rings follow your voice"),
-        (.thinking, "Thinking", "A light shimmer"),
-        (.working, "Working", "Flies, leaves a trail"),
-        (.paused, "Paused", "Amber and still"),
-        (.error, "Can't find Search", "One shake, plain words"),
-        (.done, "Done", "Landed, verified"),
+    struct Tile {
+        var state: BuddyState
+        var title: String
+        var note: String
+        var capsule: BuddyModel.Capsule?
+        var handsFree = false
+        var stopped = false
+    }
+    let tiles: [Tile] = [
+        Tile(state: .idle, title: "Idle", note: "Hidden on screen; shown here for size", capsule: nil),
+        Tile(state: .idle, title: "Hands-free on", note: "Hidden until it hears the name", capsule: nil, handsFree: true),
+        Tile(state: .listening, title: "Listening", note: "What it hears, live", capsule: .listening(words: "search for Je")),
+        Tile(state: .thinking, title: "Thinking", note: "What it heard stays in view", capsule: .thinking(heard: "search for Jev")),
+        Tile(state: .working, title: "Working", note: "The step it is on", capsule: .working(step: "Typing \u{201C}Jev\u{201D}", progress: nil)),
+        Tile(state: .idle, title: "Answer", note: "Copy it, or close it", capsule: .answer(BuddyModel.Bubble(text: "Found one result: Jev Lindqvist.", style: .say, start: 0))),
+        Tile(state: .paused, title: "Stopped", note: "Grey and still", capsule: .stopped("Stopped"), stopped: true),
+        Tile(state: .error, title: "Error", note: "Plain words, Details", capsule: .error("Can't find the Search button")),
+        Tile(state: .done, title: "Done", note: "Green, then it fades", capsule: .done("Done", took: 8)),
     ]
 
     public var body: some View {
         TimelineView(.animation) { ctx in
             let t = ctx.date.timeIntervalSinceReferenceDate
-            HStack(spacing: 12) {
-                ForEach(states, id: \.0) { s in
-                    VStack(spacing: 0) {
-                        ZStack {
-                            Theme.Palette.surfaceSunken
-                            VStack(spacing: 14) {
-                                BuddyView(state: s.0, micLevel: 0.45 + 0.35 * sin(t * 5), time: t, breath: 0)
-                                    .scaleEffect(1.6)
-                                    .frame(width: 48, height: 48)
-                                if s.0 != .idle {
-                                    LabelPill(state: s.0, text: s.1, time: t, onStop: {})
-                                } else {
-                                    Color.clear.frame(height: 26)
-                                }
-                            }
-                        }
-                        .frame(height: 120)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(s.0 == .error ? "Error" : s.1).font(Theme.Typography.headline).foregroundStyle(Theme.Palette.ink)
-                            Text(s.2).font(Theme.Typography.callout).foregroundStyle(Theme.Palette.ink2)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 40, maxHeight: 40, alignment: .topLeading)
-                        .padding(10)
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(0..<3, id: \.self) { r in
+                    HStack(spacing: 12) {
+                        ForEach(0..<3, id: \.self) { c in tile(tiles[r * 3 + c], t: t) }
                     }
-                    .frame(width: 150)
-                    .background(Theme.Palette.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card))
-                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).stroke(Theme.Palette.hairline, lineWidth: 0.5))
                 }
             }
             .padding(16)
             .background(Theme.Palette.surfaceSunken)
         }
+    }
+
+    /// An answer always fully typed and shown, whatever the clock says.
+    static func live(_ c: BuddyModel.Capsule, at t: Double) -> BuddyModel.Capsule {
+        guard case .answer(var b) = c else { return c }
+        b.start = t - 2
+        return .answer(b)
+    }
+
+    func tile(_ s: Tile, t: Double) -> some View {
+        VStack(spacing: 0) {
+            ZStack {
+                Theme.Palette.surfaceSunken
+                HStack(alignment: .center, spacing: 6) {
+                    BuddyView(state: s.state, micLevel: 0.45 + 0.35 * sin(t * 5), time: t, breath: 0,
+                              handsFree: s.handsFree, stopped: s.stopped)
+                        .frame(width: 28, height: 28)
+                    if let c = s.capsule {
+                        BuddyCapsule(content: Self.live(c, at: t), time: t, micLevel: 0.45 + 0.35 * sin(t * 5),
+                                     onDetails: {})
+                    }
+                }
+            }
+            .frame(height: 130)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(s.title).font(Theme.Typography.headline).foregroundStyle(Theme.Palette.text)
+                Text(s.note).font(Theme.Typography.callout).foregroundStyle(Theme.Palette.text2)
+            }
+            .frame(maxWidth: .infinity, minHeight: 40, maxHeight: 40, alignment: .topLeading)
+            .padding(10)
+        }
+        .frame(width: 400)
+        .background(Theme.Palette.surface)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).stroke(Theme.Palette.line, lineWidth: 0.5))
+    }
+}
+
+/// The demo stage with the real overlay drawn on it, in one view, for
+/// hidden renders (`freefall-client overlay-demo`). The overlay's global
+/// points are the stage's own: (0, 0) is its top-left corner.
+public struct DemoComposite: View {
+    @ObservedObject var card: DemoCard
+    let model: BuddyModel
+    let size: CGSize
+
+    public init(card: DemoCard, model: BuddyModel, size: CGSize) {
+        self.card = card
+        self.model = model
+        self.size = size
+    }
+
+    public var body: some View {
+        ZStack(alignment: .topLeading) {
+            DemoStageView(card: card)
+            OverlayRootView(model: model, origin: .zero, size: size)
+        }
+        .frame(width: size.width, height: size.height)
     }
 }

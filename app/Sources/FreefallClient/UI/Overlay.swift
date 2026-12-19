@@ -56,7 +56,7 @@ struct PillFrameKey: PreferenceKey {
     }
 }
 
-/// Everything drawn on one screen: ink, trail, ripple, buddy, bubble, pill.
+/// Everything drawn on one screen: ink, trail, ripple, the drop and its capsule.
 struct OverlayRootView: View {
     @ObservedObject var model: BuddyModel
     /// Quartz origin of this screen (global points, top-left).
@@ -78,52 +78,125 @@ struct OverlayRootView: View {
                     for d in pose.trail {
                         let p = local(d.point)
                         ctx.fill(Path(ellipseIn: CGRect(x: p.x - d.size / 2, y: p.y - d.size / 2, width: d.size, height: d.size)),
-                                 with: .color(Theme.Palette.canopy.opacity(d.alpha)))
+                                 with: .color(Theme.Palette.accent.opacity(d.alpha)))
                     }
                 }
                 .allowsHitTesting(false)
             }
-            if let r = model.ripple {
+            if let r = model.ripple, !Theme.Motion.reduce {
                 let k = max(0, (pose.time - r.time) / 0.6)
-                Circle().stroke(Theme.Palette.canopy, lineWidth: 2)
+                Circle().stroke(Theme.Palette.accent, lineWidth: 2)
                     .frame(width: 26, height: 26)
                     .scaleEffect(0.4 + 1.2 * k)
                     .opacity(max(0, 0.7 * (1 - k)))
                     .position(local(r.point))
                     .allowsHitTesting(false)
             }
-            if model.visible && onThisScreen {
+            if let r = model.confirm?.targetRect {
+                // The control Glide is asking about, outlined in amber.
+                let box = r.offsetBy(dx: -origin.x, dy: -origin.y).insetBy(dx: -3, dy: -3)
+                let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+                shape.fill(Theme.Palette.waiting.opacity(0.10))
+                    .overlay(shape.strokeBorder(Theme.Palette.waiting, lineWidth: 2))
+                    .frame(width: box.width, height: box.height)
+                    .position(x: box.midX, y: box.midY)
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
+            }
+            if model.visible && onThisScreen && model.showsDot(at: pose.time) {
                 BuddyView(state: model.state, micLevel: model.micLevel, time: pose.time, breath: pose.breath,
-                          burst: model.burstStart.map { pose.time - $0 })
+                          burst: model.burstStart.map { pose.time - $0 }, handsFree: model.handsFree, stopped: model.isStopped)
                     .scaleEffect(pose.scale, anchor: UnitPoint(x: 16 / 28, y: 16 / 28))
                     .rotationEffect(.degrees(pose.tilt), anchor: UnitPoint(x: 16 / 28, y: 16 / 28))
-                    .position(x: tip.x - 3 + 14 + pose.shake, y: tip.y - 3 + 14)
+                    .position(x: tip.x + pose.shake, y: tip.y)
                     .allowsHitTesting(false)
-                if let b = model.bubble {
-                    let flip = center.x + 24 + 240 > size.width
-                    let w: CGFloat = 264, h: CGFloat = 140
-                    // Tail tip sits 16 pt from the body centre (bubble edge 24 pt).
-                    let x = flip ? center.x - 16 - w / 2 : center.x + 16 + w / 2
-                    SpeechBubble(bubble: b, time: pose.time, tailOnLeft: !flip)
-                        .frame(width: w, height: h, alignment: flip ? .trailing : .leading)
-                        .position(x: x, y: center.y)
-                        .allowsHitTesting(false)
+                if let cap = model.capsule {
+                    capsule(cap, center: center, time: pose.time)
+                        .transition(.opacity.combined(with: .scale(scale: Theme.Motion.reduce ? 1 : 0.92, anchor: .leading)))
                 }
-                // Pill: centred on the body centre, its centre 22 pt + half height below it.
-                PillContent(model: model, time: pose.time)
-                    .background(GeometryReader { g in
-                        Color.clear.preference(key: PillFrameKey.self, value: g.frame(in: .named("overlay")))
-                    })
-                    .frame(width: 600, height: 60)
-                    .position(x: center.x, y: center.y + Theme.Buddy.pillGap + 15)
             }
         }
         .coordinateSpace(name: "overlay")
         .frame(width: size.width, height: size.height)
+        .animation(Theme.Motion.snappy, value: model.capsule == nil)
+        .animation(Theme.Motion.snappy, value: model.confirm?.targetRect)
         .onPreferenceChange(PillFrameKey.self) { r in
             model.pillRect = r.isNull ? nil : r.offsetBy(dx: origin.x, dy: origin.y)
         }
         .accessibilityHidden(model.confirm == nil)
+    }
+}
+
+extension OverlayRootView {
+    /// The capsule sits right of the drop, vertically centred on its circle;
+    /// left of it near the right screen edge. A question about a control the
+    /// drop is parked on goes below the drop (above, near the bottom edge),
+    /// so it never covers that control.
+    @ViewBuilder func capsule(_ cap: BuddyModel.Capsule, center: CGPoint, time: Double) -> some View {
+        let box = CGSize(width: 640, height: 420)
+        let est = model.pillRect?.size ?? CGSize(width: 280, height: Theme.Buddy.capsuleHeight)
+        let reach = Theme.Buddy.dotSize / 2 + Theme.Buddy.capsuleGap  // dot radius + gap
+        let place = Self.capsulePlacement(cap, center: center, estimate: est, reach: reach, screen: size,
+                                          target: model.confirm?.targetRect.map { $0.offsetBy(dx: -origin.x, dy: -origin.y) })
+        BuddyCapsule(content: cap, time: time, micLevel: model.micLevel,
+                     onClose: { model.closeCapsule() },
+                     onDetails: model.onDetails,
+                     onApprove: { model.answerConfirm(true, source: $0) },
+                     onCancel: { model.answerConfirm(false) },
+                     onHoverConfirm: { model.hoverConfirm($0) })
+            .background(GeometryReader { g in
+                Color.clear.preference(key: PillFrameKey.self, value: g.frame(in: .named("overlay")))
+            })
+            .frame(width: box.width, height: box.height, alignment: place.alignment)
+            .position(Self.boxCenter(place, box: box))
+    }
+
+    struct CapsulePlacement: Equatable {
+        enum Side: Equatable { case right, left, below, above }
+        var side: Side
+        /// The capsule's anchor point: its leading/trailing edge centre, or its top/bottom centre.
+        var anchor: CGPoint
+        var alignment: Alignment {
+            switch side {
+            case .right: return .leading
+            case .left: return .trailing
+            case .below: return .top
+            case .above: return .bottom
+            }
+        }
+    }
+
+    /// Pure, for tests: where the capsule goes on a screen of `screen` size.
+    /// `target`: the outlined control (this screen's points): the capsule
+    /// clears it as well as the drop.
+    static func capsulePlacement(_ cap: BuddyModel.Capsule, center: CGPoint, estimate: CGSize, reach: CGFloat,
+                                 screen: CGSize, target: CGRect? = nil) -> CapsulePlacement
+    {
+        if case .confirm(let c) = cap, c.target != nil {
+            let x = min(max(center.x, estimate.width / 2 + 8), screen.width - estimate.width / 2 - 8)
+            let below = max(center.y + reach, (target?.maxY ?? -.infinity) + 3 + Theme.Buddy.capsuleGap)
+            let above = min(center.y - reach, (target?.minY ?? .infinity) - 3 - Theme.Buddy.capsuleGap)
+            if below + estimate.height + 8 > screen.height {
+                return CapsulePlacement(side: .above, anchor: CGPoint(x: x, y: above))
+            }
+            return CapsulePlacement(side: .below, anchor: CGPoint(x: x, y: below))
+        }
+        // Keep a tall card on screen vertically.
+        let half = estimate.height / 2
+        let y = min(max(center.y, half + 8), max(half + 8, screen.height - half - 8))
+        if center.x + reach + estimate.width + 8 > screen.width {
+            return CapsulePlacement(side: .left, anchor: CGPoint(x: center.x - reach, y: y))
+        }
+        return CapsulePlacement(side: .right, anchor: CGPoint(x: center.x + reach, y: y))
+    }
+
+    static func boxCenter(_ p: CapsulePlacement, box: CGSize) -> CGPoint {
+        switch p.side {
+        case .right: return CGPoint(x: p.anchor.x + box.width / 2, y: p.anchor.y)
+        case .left: return CGPoint(x: p.anchor.x - box.width / 2, y: p.anchor.y)
+        case .below: return CGPoint(x: p.anchor.x, y: p.anchor.y + box.height / 2)
+        case .above: return CGPoint(x: p.anchor.x, y: p.anchor.y - box.height / 2)
+        }
     }
 }
 
@@ -199,24 +272,6 @@ struct InkLayer: View {
     }
 }
 
-/// Confirmation pill when a confirm is pending, else the label pill.
-struct PillContent: View {
-    @ObservedObject var model: BuddyModel
-    let time: Double
-    var body: some View {
-        Group {
-            if let c = model.confirm {
-                ConfirmPill(summary: c.summary, remaining: c.remaining(at: time), total: c.total, hovering: c.hoverStart != nil,
-                            onApprove: { model.answerConfirm(true, source: $0) }, onCancel: { model.answerConfirm(false) })
-                    .onHover { model.hoverConfirm($0) }
-            } else if model.state != .idle && !model.labelText.isEmpty {
-                LabelPill(state: model.state, text: model.labelText, time: time, onStop: { model.onStop?() })
-            }
-        }
-        .animation(Theme.Motion.snappy, value: model.state)
-    }
-}
-
 /// Owns the overlay windows and steps the model at 60 Hz.
 public final class OverlayController {
     public let model: BuddyModel
@@ -234,7 +289,10 @@ public final class OverlayController {
         drawing.show()
         rebuild()
         timer?.invalidate()
-        let t = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in self?.step() }
+        // As often as the fastest screen refreshes (120 Hz on ProMotion), so
+        // the dot locked to the pointer is never a frame behind it.
+        let hz = max(60, NSScreen.screens.map(\.maximumFramesPerSecond).max() ?? 60)
+        let t = Timer(timeInterval: 1.0 / Double(hz), repeats: true) { [weak self] _ in self?.step() }
         RunLoop.main.add(t, forMode: .common)
         timer = t
         if observer == nil {

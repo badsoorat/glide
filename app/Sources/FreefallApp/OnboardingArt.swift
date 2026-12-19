@@ -10,7 +10,7 @@ private let paper = Color(nsColor: NSColor(hex: 0xFFFFFF))
 private let paperInk = Color(nsColor: NSColor(hex: 0x15171C))
 private let paperInk2 = Color(nsColor: NSColor(hex: 0x50555F))
 private let paperLine = Color(nsColor: NSColor(hex: 0xD5D8DE))
-private let orange = Color(nsColor: NSColor(hex: 0xC93C12))
+private let orange = Color(nsColor: NSColor(hex: Theme.Hex.action.light))
 
 /// White chip on the sky, with an optional selected ring and check.
 private struct SkyChip: View {
@@ -120,7 +120,7 @@ struct PermissionsArt: View {
                 .overlay(alignment: .topTrailing) {
                     Image(systemName: on ? "checkmark.circle.fill" : "circle.dashed")
                         .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(on ? Color(nsColor: NSColor(hex: 0x137A50)) : paperInk2)
+                        .foregroundStyle(on ? Color(nsColor: NSColor(hex: Theme.Hex.successText.light)) : paperInk2)
                         .background(Circle().fill(paper))
                         .offset(x: 7, y: -7)
                 }
@@ -192,7 +192,7 @@ struct PracticeStage: View {
                 }
                 HStack(spacing: 6) {
                     if phase == .done {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(nsColor: NSColor(hex: 0x137A50)))
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(nsColor: NSColor(hex: Theme.Hex.successText.light)))
                     }
                     Text(result).font(.system(size: 12, design: .monospaced)).foregroundStyle(paperInk2)
                 }
@@ -212,10 +212,10 @@ struct PracticeStage: View {
                     .fixedSize()
                     .offset(x: 470, y: 64)
             }
-            // The Drop's tip sits on the target.
+            // The dot's centre sits on the target.
             BuddyView(state: buddy).scaleEffect(1.4)
                 .frame(width: 28, height: 28)
-                .offset(x: target.x - 4, y: target.y - 4)
+                .offset(x: target.x - 14, y: target.y - 14)
             if phase.running && phase != .asked {
                 Text(phase.caption).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 10).frame(height: 26)

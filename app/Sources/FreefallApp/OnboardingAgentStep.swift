@@ -9,7 +9,7 @@ enum KeyCheckPhase: Equatable {
 }
 
 /// Step 1, Agent: accounts already signed in on this Mac first ("Use
-/// ChatGPT"), then Configure manually (a key into the login Keychain,
+/// ChatGPT"), then Another model (a key into the login Keychain,
 /// checked before it is saved, or Ollama on this Mac), then the Demo model.
 extension OnboardingView {
     static let manualProviders: [(value: String, title: String)] = [
@@ -88,58 +88,32 @@ extension OnboardingView {
         }
     }
 
+    /// One list of choices, the recommended one first and picked
+    /// (design/glide-ui-rebuild-2026-12-19): signed-in accounts, Another
+    /// model (the manual setup opens inside its row), then Demo.
     @ViewBuilder var agentStep: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            firstLookSection
-            signedInSection
-            manualSection
-            if state.provider == "Demo" {
-                HStack(spacing: 10) {
-                    OBStatusTag(on: true, onText: "Demo model")
-                    Text(Self.demoLine).font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
-                }
-            } else {
-                Button("Just looking? Use the Demo model") { pick("Demo") }
-                    .buttonStyle(OBTextButton(accent: true))
-                    .obControl("Just looking? Use the Demo model", hint: "A scripted model with no key and no network, for a first look")
-            }
-        }
-        // Ask each agent CLI whether it is signed in, once, when this page shows.
-        .onAppear { if state.agentAccounts.isEmpty && !isStatic { state.checkAgentAccounts() } }
-    }
-
-    // MARK: Signed in on this Mac
-
-    @ViewBuilder var signedInSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Signed in on this Mac").font(.system(.headline)).foregroundStyle(OB.ink)
-                    .obLabel("Signed in on this Mac").accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button("Check again") { state.checkAgentAccounts() }
-                    .buttonStyle(OBTextButton(accent: true))
-                    .disabled(checkingAccounts && !state.agentAccounts.isEmpty)
-                    .obControl("Check again", hint: "Asks the Codex, Claude and Antigravity command line tools again whether they are signed in")
-            }
-            if checkingAccounts {
-                HStack(spacing: 8) {
-                    if isStatic { Image(systemName: "hourglass").foregroundStyle(OB.ink2) } else { ProgressView().controlSize(.small) }
-                    Text("Looking for agents signed in on this Mac").font(.callout).foregroundStyle(OB.ink2)
-                }
-                .obLabel("Looking for agents signed in on this Mac")
-            } else if signedInCLIs.isEmpty {
-                Text("No signed-in agent found on this Mac. Set one up below.")
-                    .font(.callout).foregroundStyle(OB.ink2)
-                    .obLabel("No signed-in agent found on this Mac. Set one up below.")
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(signedInCLIs.enumerated()), id: \.element) { i, cli in
-                        if i > 0 { Rectangle().fill(OB.line).frame(height: 1).padding(.leading, 58) }
-                        accountRow(cli)
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(spacing: 8) {
+                if checkingAccounts {
+                    HStack(spacing: 8) {
+                        if isStatic { Image(systemName: "hourglass").foregroundStyle(OB.ink2) } else { ProgressView().controlSize(.small) }
+                        Text("Looking for agents signed in on this Mac").font(.callout).foregroundStyle(OB.ink2)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(OB.card))
+                    .obLabel("Looking for agents signed in on this Mac")
                 }
-                .background(RoundedRectangle(cornerRadius: 14).fill(OB.card))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(OB.line, lineWidth: 1))
+                if !checkingAccounts && signedInCLIs.isEmpty {
+                    Text("No signed-in agent found on this Mac. Set one up below.")
+                        .font(.callout).foregroundStyle(OB.ink2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 4)
+                        .obLabel("No signed-in agent found on this Mac. Set one up below.")
+                }
+                ForEach(signedInCLIs, id: \.self) { cli in accountRow(cli) }
+                manualRow
+                demoRow
             }
             if !checkingAccounts, [.signedOut, .apiKeyOnly].contains(state.agentAccounts[.codex]) || state.chatgptSigningIn != .idle {
                 VStack(alignment: .leading, spacing: 6) {
@@ -148,9 +122,20 @@ extension OnboardingView {
                     ChatGPTSignInControls(state: state)
                 }
             }
-            Text("Glide only asks each tool whether it is signed in. It never opens their sign-in files.")
-                .font(.caption).foregroundStyle(OB.ink2)
+            HStack(spacing: 10) {
+                Text("Glide only asks each tool whether it is signed in. It never opens their sign-in files.")
+                    .font(.caption).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Button("Check again") { state.checkAgentAccounts() }
+                    .buttonStyle(OBTextButton(accent: true))
+                    .font(.caption)
+                    .disabled(checkingAccounts && !state.agentAccounts.isEmpty)
+                    .obControl("Check again", hint: "Asks the Codex, Claude and Antigravity command line tools again whether they are signed in")
+            }
+            firstLookSection
         }
+        // Ask each agent CLI whether it is signed in, once, when this page shows.
+        .onAppear { if state.agentAccounts.isEmpty && !isStatic { state.checkAgentAccounts() } }
     }
 
     func accountIcon(_ cli: AgentCLI) -> String {
@@ -161,6 +146,52 @@ extension OnboardingView {
         }
     }
 
+    /// A choice: radio, icon, name, one or two lines. The whole row is the button.
+    func optionRow<Extra: View>(selected: Bool, icon: String, title: String, badge: String? = nil, lines: [String],
+                                strongLine: String? = nil, label: String, hint: String,
+                                action: @escaping () -> Void, @ViewBuilder extra: () -> Extra = { EmptyView() }) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button(action: action) {
+                HStack(spacing: 14) {
+                    Circle().strokeBorder(selected ? OB.action : OB.ink2.opacity(0.45), lineWidth: selected ? 5 : 1.5)
+                        .background(Circle().fill(OB.surface))
+                        .frame(width: 18, height: 18)
+                        .accessibilityHidden(true)
+                    Image(systemName: icon).font(.system(size: 15, weight: .semibold)).foregroundStyle(OB.ink)
+                        .frame(width: 34, height: 34)
+                        .background(RoundedRectangle(cornerRadius: 9).fill(OB.surface))
+                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(OB.line, lineWidth: 0.5))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 7) {
+                            Text(title).font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
+                            if let badge {
+                                Text(badge).font(.system(.caption, weight: .semibold)).foregroundStyle(OB.accentText)
+                                    .padding(.horizontal, 7).padding(.vertical, 2)
+                                    .background(Capsule().fill(OB.action.opacity(0.12)))
+                                    .obLabel(badge)
+                            }
+                        }
+                        ForEach(lines, id: \.self) { l in
+                            Text(l).font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
+                        }
+                        if let strongLine {
+                            Text(strongLine).font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 12)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .obControl(label, hint: hint, value: selected ? "Selected" : nil)
+            extra()
+        }
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(selected ? OB.cardOn : OB.card))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(selected ? OB.action : OB.line, lineWidth: selected ? 2 : 1))
+    }
+
     func accountRow(_ cli: AgentCLI) -> some View {
         let selected: Bool = {
             switch cli.route {
@@ -168,35 +199,10 @@ extension OnboardingView {
             case .manual: return false
             }
         }()
-        return HStack(spacing: 12) {
-            Image(systemName: accountIcon(cli)).font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(selected ? OB.actionText : OB.ink)
-                .frame(width: 34, height: 34)
-                .background(RoundedRectangle(cornerRadius: 9).fill(selected ? OB.action : OB.surface))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(cli.accountName).font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
-                    Text("Signed in on this Mac").font(.callout).foregroundStyle(OB.ink2)
-                }
-                Text(cli.cardLine).font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
-                if case .provider(let name) = cli.route {
-                    Text(dataLine(name)).font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink)
-                }
-            }
-            .accessibilityElement(children: .combine)
-            Spacer(minLength: 8)
-            if selected {
-                Label("Selected", systemImage: "checkmark.circle.fill")
-                    .font(.system(.callout, weight: .semibold)).foregroundStyle(OB.accentText).labelStyle(.titleAndIcon)
-                    .obLabel("\(cli.accountName): selected")
-            } else {
-                Button(cli.buttonTitle) { use(cli) }
-                    .buttonStyle(OBSecondaryButton())
-                    .obControl(cli.buttonTitle, hint: cli.cardLine)
-            }
-        }
-        .padding(.horizontal, 12).padding(.vertical, 10)
+        var data: String? = nil
+        if case .provider(let name) = cli.route { data = dataLine(name) }
+        return optionRow(selected: selected, icon: accountIcon(cli), title: cli.accountName, badge: "Signed in on this Mac",
+                         lines: [cli.cardLine], strongLine: data, label: cli.buttonTitle, hint: cli.cardLine) { use(cli) }
     }
 
     func use(_ cli: AgentCLI) {
@@ -208,18 +214,27 @@ extension OnboardingView {
         }
     }
 
+    var manualChosen: Bool { Self.manualProviders.contains { $0.value == state.provider } }
+
+    var manualRow: some View {
+        optionRow(selected: manualChosen || (showManual && state.provider != "Demo" && !signedInCLIs.contains { if case .provider(let n) = $0.route { return n == state.provider }; return false }),
+                  icon: "slider.horizontal.3", title: "Another model", lines: ["OpenRouter, a local model, or an API key."],
+                  label: "Another model", hint: "An API key, kept in the Keychain, or a model running on this Mac",
+                  action: { withAnimation(pageAnimation) { manualOpen = !showManual } }) {
+            if showManual { manualSection.padding(.horizontal, 14).padding(.bottom, 14) }
+        }
+    }
+
+    var demoRow: some View {
+        optionRow(selected: state.provider == "Demo", icon: "play", title: "Demo", lines: [Self.demoLine],
+                  label: "Demo", hint: "A scripted model with no key and no network, for a first look") { pick("Demo") }
+    }
+
     // MARK: Configure manually
 
     @ViewBuilder var manualSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Button { withAnimation(pageAnimation) { manualOpen = !showManual } } label: {
-                Label("Configure manually", systemImage: showManual ? "chevron.down" : "chevron.right")
-                    .labelStyle(.titleAndIcon)
-            }
-            .buttonStyle(OBTextButton())
-            .obControl("Configure manually", hint: "An API key, kept in the Keychain, or a model running on this Mac",
-                       value: showManual ? "Open" : "Closed")
-            if showManual {
+            Group {
                 VStack(alignment: .leading, spacing: 10) {
                     OBSegments(label: "Provider", options: Self.manualProviders,
                                selection: Binding(get: { state.provider }, set: { pick($0) }))
@@ -239,8 +254,6 @@ extension OnboardingView {
                             .font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .padding(14)
-                .background(RoundedRectangle(cornerRadius: 14).fill(OB.card))
             }
         }
     }

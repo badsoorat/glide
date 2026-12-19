@@ -167,7 +167,7 @@ MODELS = {
         "quantized",
     ),
 }
-DEFAULT = "parakeet:v3"
+DEFAULT = "whisper:small"  # Parakeet and Canary pins answer 404 (2026-12-18)
 
 
 def is_local(spec: str) -> bool:

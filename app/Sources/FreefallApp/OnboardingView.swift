@@ -166,7 +166,7 @@ struct OnboardingView: View {
 
     var stepPage: some View {
         VStack(spacing: 0) {
-            topBar.padding(.horizontal, 28).padding(.top, 22).padding(.bottom, 12)
+            topBar.padding(.horizontal, 28).padding(.top, 10).padding(.bottom, 8)
             if heroHeight > 0 {
                 hero.frame(height: heroHeight).frame(maxWidth: .infinity).clipped().accessibilityHidden(true)
             }
@@ -195,38 +195,18 @@ struct OnboardingView: View {
         }
     }
 
-    /// "Glide" and the three steps, as pills. The step in progress is
-    /// filled; finished ones carry a check (never colour alone).
+    /// The window's title, centred, as macOS draws one. Progress is in the
+    /// footer, next to Continue (design/glide-ui-rebuild-2026-12-19).
     var topBar: some View {
-        HStack(spacing: 12) {
-            Text("Glide").font(.system(.title3, weight: .bold)).foregroundStyle(OB.ink)
-                .accessibilityHidden(true)
-            Spacer()
-            HStack(spacing: 2) {
-                ForEach(OnboardingTab.allCases, id: \.self) { tab in tabPill(tab) }
-            }
-            .padding(3)
-            .background(Capsule().fill(OB.card))
-            .overlay(Capsule().stroke(OB.line, lineWidth: 1))
-            .accessibilityElement(children: .ignore)
-            .obLabel(progressLabel)
-        }
+        Text("Set up Glide").font(.system(size: 13, weight: .semibold)).foregroundStyle(OB.ink2)
+            .frame(maxWidth: .infinity)
+            .accessibilityHidden(true)
     }
 
-    func tabPill(_ tab: OnboardingTab) -> some View {
-        let current = flow.step.tab == tab
-        let done = flow.step.tab.map { tab.rawValue < $0.rawValue } ?? true
-        return HStack(spacing: 5) {
-            if done && !current {
-                Image(systemName: "checkmark").font(.system(size: 10, weight: .bold))
-            } else {
-                Text("\(tab.number)").font(.system(.callout, weight: .bold)).monospacedDigit()
-            }
-            Text(tab.name).font(.system(.callout, weight: current ? .semibold : .medium))
-        }
-        .foregroundStyle(current ? OB.actionText : OB.ink2)
-        .padding(.horizontal, 12).frame(minHeight: 28)
-        .background(Capsule().fill(current ? OB.action : Color.clear))
+    /// "Step 1 of 3", or "Practice, optional" after the three steps.
+    var progressText: String {
+        guard let tab = flow.step.tab else { return "Practice, optional" }
+        return "Step \(tab.number) of \(OnboardingFlow.tabCount)"
     }
 
     var progressLabel: String {
@@ -260,6 +240,9 @@ struct OnboardingView: View {
                 .keyboardShortcut(.cancelAction)
                 .obControl("Back", hint: "Goes to the previous step. Esc also goes back.")
             }
+            Text(progressText).font(.callout).foregroundStyle(OB.ink2)
+                .accessibilityElement(children: .ignore)
+                .obLabel(progressLabel)
             Spacer()
             if let note = footerNote {
                 Text(note).font(.system(.callout, weight: .medium)).foregroundStyle(OB.ink2)
@@ -302,7 +285,7 @@ struct OnboardingView: View {
             return grantedCount == 3
                 ? Copy(title: "All allowed", subtitle: "Glide can see, hear and act. Nothing more to do here.")
                 : Copy(title: "Let Glide see, hear and act", subtitle: "Allowed ones fold away. Each button opens the right page in System Settings.")
-        case .voice: return Copy(title: "Talk to it", subtitle: "Pick a speech model to keep your voice on this Mac. Answers appear written on screen.")
+        case .voice: return Copy(title: "Talk to it", subtitle: "Give it a name, then hold a key or just say the name. Answers appear written on screen.")
         case .practice: return Copy(title: "Try it safely", subtitle: "Optional. A practice app, right here; nothing on your Mac is touched.")
         }
     }
@@ -528,8 +511,30 @@ struct OnboardingView: View {
             }
             .padding(12)
             .background(RoundedRectangle(cornerRadius: 14).fill(OB.card))
+            placesBlock
             openLine
         }
+    }
+
+    /// Where Glide lives after setup (Apple HIG: let people decide whether the
+    /// menu-bar icon shows, and offer it during setup). One always stays on.
+    var placesBlock: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Where to find Glide").font(.system(.headline)).foregroundStyle(OB.ink)
+                .obLabel("Where to find Glide").accessibilityAddTraits(.isHeader)
+            HStack(spacing: 10) {
+                OBSwitch(title: "Dock icon", detail: "Gives Glide a menu bar with Settings and Help.",
+                         isOn: Binding(get: { state.showInDock }, set: { on in
+                             if on || state.showInMenuBar { state.showInDock = on }
+                         }), hint: "Shows Glide in the Dock")
+                OBSwitch(title: "Menu-bar icon", detail: "Opens the command box from the top of the screen.",
+                         isOn: Binding(get: { state.showInMenuBar }, set: { on in
+                             if on || state.showInDock { state.showInMenuBar = on }
+                         }), hint: "Shows Glide's icon in the menu bar")
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 14).fill(OB.card))
     }
 
     func safetyRow<Lead: View>(lead: Lead, text: String, spoken: String? = nil) -> some View {
@@ -547,7 +552,7 @@ struct OnboardingView: View {
     /// Only a shortcut that works on this Mac is offered; a clash is said plainly.
     var openLine: some View {
         let open = state.workingOpenShortcut
-        let fallback = "Open Glide any time from its menu-bar icon, or open the app again from Finder."
+        let fallback = "Open Glide any time from its Dock or menu-bar icon, or from Spotlight."
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 if let open { OBKeycap(text: open.display) }

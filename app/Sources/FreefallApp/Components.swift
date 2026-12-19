@@ -22,11 +22,11 @@ struct Keycap: View {
     var body: some View {
         Text(text)
             .font(T.mono)
-            .foregroundStyle(P.ink2)
+            .foregroundStyle(P.text2)
             .padding(.horizontal, 6)
             .frame(height: 20)
             .background(RoundedRectangle(cornerRadius: 5).fill(P.surface))
-            .overlay(RoundedRectangle(cornerRadius: 5).stroke(lit ? P.canopy : P.hairlineStrong, lineWidth: lit ? 1.5 : 0.5))
+            .overlay(RoundedRectangle(cornerRadius: 5).stroke(lit ? P.accent : P.lineStrong, lineWidth: lit ? 1.5 : 0.5))
     }
 }
 
@@ -41,7 +41,7 @@ struct ModeSegments: View {
                 Button { if !disabled { mode = m } } label: {
                     Text(m.title)
                         .font(.system(size: 12, weight: mode == m ? .semibold : .regular))
-                        .foregroundStyle(disabled ? P.ink3 : P.ink)
+                        .foregroundStyle(disabled ? P.text3 : P.text)
                         .frame(maxWidth: .infinity)
                         .frame(height: 24)
                         .background {
@@ -91,19 +91,19 @@ struct StepGlyph: View {
         ZStack {
             switch status {
             case .done:
-                Circle().fill(P.canopySoft)
-                Image(systemName: "checkmark").font(.system(size: 7.5, weight: .bold)).foregroundStyle(P.canopy)
+                Circle().fill(P.accentSoft)
+                Image(systemName: "checkmark").font(.system(size: 7.5, weight: .bold)).foregroundStyle(P.accent)
             case .active:
-                Circle().fill(P.canopySoft)
-                Circle().fill(P.canopy).frame(width: 6, height: 6)
+                Circle().fill(P.accentSoft)
+                Circle().fill(P.accent).frame(width: 6, height: 6)
                     .opacity(Theme.Motion.reduce ? 1 : 0.5 + 0.5 * cos(time * 4))
             case .waiting:
-                Circle().stroke(P.hold, lineWidth: 2).padding(2)
+                Circle().stroke(P.waiting, lineWidth: 2).padding(2)
             case .todo:
-                Circle().stroke(P.ink3, lineWidth: 1).padding(1.5)
+                Circle().stroke(P.text3, lineWidth: 1).padding(1.5)
             case .failed:
-                Circle().fill(P.cutaway.opacity(0.14))
-                Image(systemName: "xmark").font(.system(size: 7, weight: .bold)).foregroundStyle(P.cutaway)
+                Circle().fill(P.danger.opacity(0.14))
+                Image(systemName: "xmark").font(.system(size: 7, weight: .bold)).foregroundStyle(P.danger)
             }
         }
         .frame(width: 16, height: 16)
@@ -116,56 +116,69 @@ struct SectionHeader: View {
     var trailing: AnyView? = nil
     var body: some View {
         HStack {
-            Text(text).font(T.caption).foregroundStyle(P.ink3)
+            Text(text).font(T.caption).foregroundStyle(P.text3)
             Spacer()
             trailing
         }
     }
 }
 
+/// The one main action on a screen: accent-tinted Liquid Glass (macOS 26),
+/// an accent fill before that.
 struct PrimaryButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        let label = configuration.label
             .font(.system(size: 12.5, weight: .semibold))
             .foregroundStyle(.white)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 14)
             .frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.button)
-                .fill(LinearGradient(colors: [P.canopyHi, configuration.isPressed ? P.canopyDeep : P.canopy], startPoint: .top, endPoint: .bottom)))
-            .shadow(color: P.canopy.opacity(0.35), radius: 4, y: 2)
+        if Theme.Glass.live {
+            label.background(Capsule().fill(P.accent)).glassControl(Capsule(), tint: P.accent).opacity(configuration.isPressed ? 0.85 : 1)
+        } else {
+            label
+                .background(Capsule().fill(LinearGradient(colors: [P.accentHi, configuration.isPressed ? P.accentDeep : P.accent],
+                                                           startPoint: .top, endPoint: .bottom)))
+                .shadow(color: P.accent.opacity(0.35), radius: 4, y: 2)
+        }
     }
 }
 
+/// Every other button: clear Liquid Glass (macOS 26), a quiet fill before that.
 struct SecondaryButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        let label = configuration.label
             .font(.system(size: 12.5, weight: .medium))
-            .foregroundStyle(P.ink)
-            .padding(.horizontal, 12)
+            .foregroundStyle(P.text)
+            .padding(.horizontal, 14)
             .frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.button).fill(P.surface))
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.button).stroke(P.hairlineStrong, lineWidth: 0.5))
-            .opacity(configuration.isPressed ? 0.7 : 1)
+        if Theme.Glass.live {
+            label.glassControl(Capsule()).opacity(configuration.isPressed ? 0.8 : 1)
+        } else {
+            label
+                .background(Capsule().fill(P.surface))
+                .overlay(Capsule().stroke(P.lineStrong, lineWidth: 0.5))
+                .opacity(configuration.isPressed ? 0.7 : 1)
+        }
     }
 }
 
 struct LinkButton: ButtonStyle {
-    var color: Color = P.ink2
+    var color: Color = P.text2
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(T.callout).foregroundStyle(color).opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
 
-/// Switch tinted Canopy in every window state (the system switch greys out
+/// Switch tinted with the accent in every window state (the system switch greys out
 /// in inactive windows, which reads as "off").
-struct CanopySwitch: ToggleStyle {
+struct AccentSwitch: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack {
             configuration.label
             Spacer()
             Button { configuration.isOn.toggle() } label: {
                 ZStack(alignment: configuration.isOn ? .trailing : .leading) {
-                    Capsule().fill(configuration.isOn ? P.canopy : P.ink.opacity(0.12)).frame(width: 32, height: 19)
+                    Capsule().fill(configuration.isOn ? P.accent : P.text.opacity(0.12)).frame(width: 32, height: 19)
                     Circle().fill(.white).shadow(color: .black.opacity(0.2), radius: 1, y: 0.5).frame(width: 17, height: 17).padding(1)
                 }
                 .animation(Theme.Motion.snappy, value: configuration.isOn)
@@ -179,10 +192,18 @@ struct CanopySwitch: ToggleStyle {
     }
 }
 
+/// A Settings group title, in the grouped form's own header style.
 struct FormHeader: View {
     let text: String
     init(_ text: String) { self.text = text }
-    var body: some View { Text(text).font(T.caption).foregroundStyle(P.ink3) }
+    var body: some View { Text(text) }
+}
+
+/// One short footnote under a Settings group, instead of a sentence per row.
+struct FormFooter: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(text).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading) }
 }
 
 func formatDuration(_ s: Double) -> String {

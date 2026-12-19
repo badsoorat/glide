@@ -126,19 +126,19 @@ struct SpeechRecognitionSection: View {
                     Text($0.name + " (on this Mac)").tag($0.id)
                 }
             }
-            Text(note).font(T.callout).foregroundStyle(P.ink2)
+            Text(note).font(T.callout).foregroundStyle(P.text2)
         }
         .onAppear { models.refresh() }
         Section(header: FormHeader("Models on this Mac")) {
             if models.available {
                 if models.needsRuntime {
                     Text("On-device speech is not part of this brain. Glide.dmg includes it; for a source install with Python 3.12 or 3.13, run in the Glide folder: make app")
-                        .font(T.callout).foregroundStyle(P.ink2)
+                        .font(T.callout).foregroundStyle(P.text2)
                 }
                 ForEach(LocalSpeechModel.all) { row($0) }
             } else {
                 Text("On-device speech needs Python 3.12 or 3.13. Install Python 3.13, delete the .venv folder in the Glide folder, then run: make app")
-                    .font(T.callout).foregroundStyle(P.ink2)
+                    .font(T.callout).foregroundStyle(P.text2)
             }
         }
     }
@@ -147,19 +147,21 @@ struct SpeechRecognitionSection: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
                 Text(m.name)
-                Text(m.size).font(T.caption).foregroundStyle(P.ink3)
+                Text(m.size).font(T.caption).foregroundStyle(P.text3)
                 Spacer()
                 switch models.state(m.id) {
                 case .checking, .unavailable: ProgressView().controlSize(.small)
+                case .missing where !m.downloadable, .failed where !m.downloadable:
+                    Text("Not available yet").font(T.caption).foregroundStyle(P.text3)
                 case .missing, .failed:
                     Button("Download") { models.install(m.id) { state.speechModel = m.id } }
                         .disabled(models.working != nil || models.needsRuntime)
                 case .downloading(let p):
                     ProgressView(value: p).frame(width: 110)
-                    Text("\(Int(p * 100)) %").font(T.mono.monospacedDigit()).foregroundStyle(P.ink2)
+                    Text("\(Int(p * 100)) %").font(T.mono.monospacedDigit()).foregroundStyle(P.text2)
                     Button("Cancel") { models.cancel() }
                 case .ready:
-                    if state.speechModel == m.id { Text("In use").font(T.caption).foregroundStyle(P.landed) }
+                    if state.speechModel == m.id { Text("In use").font(T.caption).foregroundStyle(P.success) }
                     Button("Remove") {
                         if state.speechModel == m.id { state.speechModel = "" }
                         models.remove(m.id)
@@ -167,8 +169,8 @@ struct SpeechRecognitionSection: View {
                     .disabled(models.working != nil)
                 }
             }
-            Text(m.note).font(T.callout).foregroundStyle(P.ink2)
-            if case .failed(let why) = models.state(m.id) { Text(why).font(T.callout).foregroundStyle(.red) }
+            Text(m.note).font(T.callout).foregroundStyle(P.text2)
+            if m.downloadable, case .failed(let why) = models.state(m.id) { Text(why).font(T.callout).foregroundStyle(.red) }
             if let why = models.removalErrors[m.id] { Text(why).font(T.callout).foregroundStyle(.red) }
         }
     }
@@ -176,6 +178,6 @@ struct SpeechRecognitionSection: View {
     var note: String {
         state.speechModel.isEmpty
             ? "Your voice goes to a cloud service. Download a model below (from Hugging Face) to transcribe on this Mac instead, with no key."
-            : "Used for the talk keys. Your voice stays on this Mac; the text of what you say still goes to your model. Live mode stays off while a model here is in use, because it streams your voice to its model."
+            : "Used for the talk keys and hands-free. Your voice stays on this Mac; the text of what you say still goes to your model. Gemini Live stays off while a model here is in use, because it streams your voice to Google."
     }
 }

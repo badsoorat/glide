@@ -189,16 +189,21 @@ public struct LocalSpeechModel: Equatable, Sendable, Identifiable {
     public let name: String
     public let size: String
     public let note: String
+    /// False while the pinned download is gone from Hugging Face (it answers 404):
+    /// the row says so instead of offering a download that fails.
+    public var downloadable: Bool = true
 
     public static let all: [LocalSpeechModel] = [
-        .init(id: "parakeet:v3", name: "Parakeet v3", size: "670 MB",
-              note: "Recommended. Accurate and quick, 25 European languages."),
-        .init(id: "canary:180m-flash", name: "Canary 180M Flash", size: "580 MB",
-              note: "Fastest, but misses more words. English, French, German or Spanish. Uses your Mac's language by default."),
         .init(id: "whisper:small", name: "Whisper Small", size: "250 MB",
-              note: "Smallest, 99 languages. About 2 s a sentence on an Intel Mac; weak on single words."),
+              note: "99 languages, about 1 s a sentence on a recent Mac; weak on single words."),
         .init(id: "whisper:turbo", name: "Whisper Turbo", size: "1.1 GB",
               note: "Accurate, 99 languages. Slow without a recent Mac: about 10 s a sentence on Intel. Uses up to 4 GB of memory."),
+        .init(id: "parakeet:v3", name: "Parakeet v3", size: "670 MB",
+              note: "Accurate and quick, 25 European languages. Not available to download yet.",
+              downloadable: false),
+        .init(id: "canary:180m-flash", name: "Canary 180M Flash", size: "580 MB",
+              note: "Fastest, but misses more words. English, French, German or Spanish. Not available to download yet.",
+              downloadable: false),
     ]
 
     /// The saved choice, or nil (cloud) when it names no model here.
@@ -536,9 +541,20 @@ public enum AgentLabel: String, Codable, CaseIterable, Sendable {
 public struct LabelUpdated: Codable, Equatable, Sendable {
     public var label: String
     public var detail: String?
-    public init(label: String, detail: String? = nil) {
+    /// A saved routine's replay: action `step` of `steps` (both from 1).
+    /// A planner run sends neither: it has no plan to count.
+    public var step: Int?
+    public var steps: Int?
+    public init(label: String, detail: String? = nil, step: Int? = nil, steps: Int? = nil) {
         self.label = label
         self.detail = detail
+        self.step = step
+        self.steps = steps
+    }
+    /// "2 of 4", when both fields make sense together.
+    public var progress: (index: Int, total: Int)? {
+        guard let i = step, let n = steps, n > 1, (1...n).contains(i) else { return nil }
+        return (i, n)
     }
     public var known: AgentLabel { AgentLabel(rawValue: label) ?? .working }
 }

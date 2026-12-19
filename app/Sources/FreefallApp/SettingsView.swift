@@ -2,106 +2,184 @@ import FreefallClient
 import FreefallCore
 import SwiftUI
 
-/// Settings: 700 x 520, sidebar + grouped forms.
-struct SettingsView: View {
-    enum Pane: String, CaseIterable, Identifiable {
-        case general = "General", voice = "Voice", models = "Models", safety = "Safety", shortcuts = "Shortcuts", privacy = "Privacy", about = "About"
-        var id: String { rawValue }
-        var icon: (String, Color) {
-            switch self {
-            case .general: return ("gearshape.fill", .gray)
-            case .voice: return ("mic.fill", P.canopy)
-            case .models: return ("cpu", P.sky)
-            case .safety: return ("shield.fill", P.hold)
-            case .shortcuts: return ("command", .gray)
-            case .privacy: return ("lock.fill", P.landed)
-            case .about: return ("info", .gray)
-            }
+/// Settings' panes, in toolbar order (design/glide-ux-redesign-2026-12-18.md).
+enum SettingsPane: String, CaseIterable {
+    case general, voice, models, onScreen = "on-screen", safety, privacy, shortcuts
+
+    var title: String {
+        switch self {
+        case .general: return "General"
+        case .voice: return "Voice"
+        case .models: return "Models"
+        case .onScreen: return "On Screen"
+        case .safety: return "Safety"
+        case .privacy: return "Privacy"
+        case .shortcuts: return "Shortcuts"
         }
     }
 
+    var symbol: String {
+        switch self {
+        case .general: return "gearshape"
+        case .voice: return "waveform"
+        case .models: return "cpu"
+        case .onScreen: return "cursorarrow.rays"
+        case .safety: return "checkmark.shield"
+        case .privacy: return "hand.raised"
+        case .shortcuts: return "command"
+        }
+    }
+}
+
+/// The Settings window as the Mac expects it (Apple HIG, Settings): a toolbar of panes
+/// with the open one marked, titled for its pane, minimize and zoom dimmed, Cmd+W closes
+/// it, and it reopens on the pane used last.
+final class SettingsWindowController: NSWindowController {
+    static let lastPaneKey = "settingsPane"
+    let tabs = SettingsTabs()
+
+    init(state: AppState) {
+        tabs.tabStyle = .toolbar
+        for pane in SettingsPane.allCases {
+            let host = NSHostingController(rootView: SettingsView(state: state, pane: pane).tint(P.accent))
+            host.sizingOptions = [.preferredContentSize]
+            host.title = pane.title
+            let item = NSTabViewItem(viewController: host)
+            item.label = pane.title
+            item.image = NSImage(systemSymbolName: pane.symbol, accessibilityDescription: nil)
+            item.identifier = pane.rawValue
+            tabs.addTabViewItem(item)
+        }
+        let saved = SettingsPane(rawValue: AppState.store.string(forKey: Self.lastPaneKey) ?? "") ?? .general
+        tabs.selectedTabViewItemIndex = SettingsPane.allCases.firstIndex(of: saved) ?? 0
+        let w = NSWindow(contentViewController: tabs)
+        w.styleMask = [.titled, .closable]
+        w.toolbarStyle = .preference
+        w.isReleasedWhenClosed = false
+        w.setFrameAutosaveName("Settings")
+        if !w.setFrameUsingName("Settings") { w.center() }
+        super.init(window: w)
+        tabs.selected = { i in
+            AppState.store.set(SettingsPane.allCases[i].rawValue, forKey: Self.lastPaneKey)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func select(_ pane: SettingsPane) {
+        tabs.selectedTabViewItemIndex = SettingsPane.allCases.firstIndex(of: pane) ?? 0
+    }
+}
+
+final class SettingsTabs: NSTabViewController {
+    var selected: (Int) -> Void = { _ in }
+    override func tabView(_ tabView: NSTabView, didSelect item: NSTabViewItem?) {
+        super.tabView(tabView, didSelect: item)
+        selected(selectedTabViewItemIndex)
+    }
+}
+
+/// One Settings pane: a grouped form. Each setting appears in one pane only.
+struct SettingsView: View {
     @ObservedObject var state: AppState
-    @ViewState var pane: Pane? = .general
+    var pane: SettingsPane = .general
     @StateObject var mic = MicrophonePermission()
     @StateObject var appNotes = AppNotesModel()
-    @ViewState var reportNote: String?
     @ViewState var noteApp = ""
     @ViewState var noteText = ""
     /// The app whose notes Remove is about to delete (asks first).
     @ViewState var removeNotesApp: String?
 
     var body: some View {
-        NavigationSplitView {
-            List(Pane.allCases, selection: $pane) { p in
-                Label {
-                    Text(p.rawValue).font(T.body)
-                } icon: {
-                    Image(systemName: p.icon.0).font(.system(size: 10, weight: .semibold)).foregroundStyle(.white)
-                        .frame(width: 20, height: 20)
-                        .background(RoundedRectangle(cornerRadius: 5).fill(p.icon.1.opacity(0.85)))
-                }
-                .tag(p)
-            }
-            .navigationSplitViewColumnWidth(170)
-        } detail: {
-            Group {
-                switch pane ?? .general {
-                case .general: general
-                case .models: models
-                case .safety: safety
-                case .privacy: privacy
-                case .shortcuts: shortcuts
-                case .voice: voice
-                case .about: about
-                }
-            }
-            .formStyle(.grouped)
-            .toggleStyle(CanopySwitch())
-            .safeAreaInset(edge: .top, spacing: 0) {
-                Text((pane ?? .general).rawValue).font(T.title).foregroundStyle(P.ink)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20).padding(.top, 14)
+        Group {
+            switch pane {
+            case .general: general
+            case .voice: voice
+            case .models: models
+            case .onScreen: onScreen
+            case .safety: safety
+            case .privacy: privacy
+            case .shortcuts: shortcuts
             }
         }
-        .tint(P.canopy)
-        .frame(width: 700, height: 520)
+        .formStyle(.grouped)
+        .toggleStyle(AccentSwitch())
+        .tint(P.accent)
+        .frame(width: 640, height: 540)
     }
 
+    /// macOS 26 lists every app's menu-bar icon in System Settings > Menu Bar.
+    static let menuBarSettings = URL(string: "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension")!
+
+    /// General, as the approved mock: labels left, controls right, one
+    /// footnote per group (design/glide-ui-rebuild-2026-12-19).
     var general: some View {
         Form {
-            Section(header: FormHeader("Behaviour")) {
-                LabeledContent("Input mode") {
-                    ModeSegments(mode: $state.mode, driveAllowed: state.driveConsent).frame(width: 320)
+            Section {
+                Toggle("In the Dock", isOn: $state.showInDock)
+                    .disabled(!state.showInMenuBar)
+                    .help("Gives Glide a menu bar with Settings, Help and every command while it is in front.")
+                Toggle("In the menu bar", isOn: $state.showInMenuBar)
+                    .disabled(!state.showInDock)
+                if state.menuBarIconHidden {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(P.waiting)
+                        Text("macOS is hiding Glide's menu-bar icon.").foregroundStyle(P.text2)
+                        Spacer(minLength: 0)
+                        Button("Open Menu Bar Settings…") { NSWorkspace.shared.open(Self.menuBarSettings) }
+                    }
                 }
-                VStack(alignment: .leading, spacing: 2) {
+            } header: { FormHeader("Show Glide") } footer: {
+                FormFooter("One of the two always stays on. Opening Glide from Spotlight or Finder also shows it.")
+            }
+            Section {
+                startupToggle
+                Toggle("Check for updates daily", isOn: $state.updateDaily)
+                LabeledContent("Glide \(Glide.version)") {
+                    Button("Check Now") { state.openUpdate() }
+                }
+            } header: { FormHeader("Startup and updates") } footer: {
+                FormFooter((launchNote.map { "\($0) " } ?? "") + "Glide only tells you about an update. Nothing downloads without your OK.")
+            }
+            .onAppear {
+                launchAtLogin = state.loginItem.isOn
+                launchNote = state.loginItem.note
+            }
+            Section {
+                LabeledContent("Default mode") {
+                    Picker("Default mode", selection: $state.mode) {
+                        ForEach(InputMode.allCases, id: \.self) { m in
+                            Text(m.title).tag(m).disabled(m == .drive && !state.driveConsent)
+                        }
+                    }
+                    .labelsHidden().fixedSize()
+                }
+                LabeledContent("Speed") {
                     HStack {
-                        Text("Speed").accessibilityHidden(true)
-                        Spacer()
-                        Text("Careful").font(T.caption).foregroundStyle(P.ink3)
+                        Text("Careful").font(.caption).foregroundStyle(.secondary)
                         Slider(value: $state.speed, in: 0...1, step: 0.5).frame(width: 150)
                             .accessibilityLabel("Speed")
-                        Text("Fast").font(T.caption).foregroundStyle(P.ink3)
+                        Text("Fast").font(.caption).foregroundStyle(.secondary)
                     }
-                    Text("Careful waits for the screen to settle after every step.").font(T.callout).foregroundStyle(P.ink2)
                 }
+            } header: { FormHeader("Tasks") } footer: {
+                FormFooter("\(state.mode.note) Careful waits for the screen to settle after every step.")
+            }
+            Section {
+                LabeledContent("First-run setup") {
+                    Button("Run Setup Again…") { state.runOnboarding() }
+                        .accessibilityHint("Opens the first-run setup from the start. Your settings and consent stay.")
+                }
+            } header: { FormHeader("Setup") }
+        }
+    }
+
+    var onScreen: some View {
+        Form {
+            Section(header: FormHeader("Buddy")) {
                 Toggle("Show the buddy", isOn: $state.showBuddy)
                 Toggle("Follow my cursor when idle", isOn: $state.followCursor)
-            }
-            Section(header: FormHeader("Drawing on screen")) {
-                Toggle(isOn: $state.drawingOn) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Let Glide draw on my screen")
-                        Text("Boxes, arrows, numbered steps, notes and written answers. Esc clears them; click one to dismiss it.")
-                            .font(T.callout).foregroundStyle(P.ink2)
-                    }
-                }
-                Toggle(isOn: $state.drawingsVisible) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Let the model see its drawings")
-                        Text("On: the drawings are in the screenshots, so the model can check where it drew. Private mode never includes them.")
-                            .font(T.callout).foregroundStyle(P.ink2)
-                    }
-                }
                 Picker("Pointer speed", selection: $state.cursorSpeed) {
                     Text("Slow").tag(Theme.Buddy.Speed.slow)
                     Text("Normal").tag(Theme.Buddy.Speed.normal)
@@ -109,13 +187,20 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.segmented)
             }
-            startupSection
-            safetySection
-            brainSection
-            Section(header: FormHeader("Setup")) {
-                LabeledContent("Onboarding") {
-                    Button("Run onboarding again") { state.runOnboarding() }
-                        .accessibilityHint("Opens the first-run setup from the start. Your settings and consent stay.")
+            Section(header: FormHeader("Drawing on screen")) {
+                Toggle(isOn: $state.drawingOn) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Let Glide draw on my screen")
+                        Text("Boxes, arrows, numbered steps, notes and written answers. Esc clears them; click one to dismiss it.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Toggle(isOn: $state.drawingsVisible) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Let the model see its drawings")
+                        Text("On: the drawings are in the screenshots, so the model can check where it drew. Private mode never includes them.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
         }
@@ -126,28 +211,28 @@ struct SettingsView: View {
             Toggle(isOn: $state.confirmRisky) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Ask before sending, deleting, paying or entering a password")
-                    Text("Off: Glide asks only before quitting an app or closing a window or tab.").font(T.callout).foregroundStyle(P.ink2)
+                    Text("Off: Glide asks only before quitting an app or closing a window or tab.").font(.caption).foregroundStyle(.secondary)
                 }
             }
             Stepper(value: $state.countdown, in: 1...10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack { Text("Countdown"); Spacer(); Text("\(state.countdown) s").font(T.mono.monospacedDigit()).foregroundStyle(P.ink2) }
-                    Text("How long a confirmation waits. If you don't choose Now, Glide does not do it.").font(T.callout).foregroundStyle(P.ink2)
+                    HStack { Text("Countdown"); Spacer(); Text("\(state.countdown) s").font(T.mono.monospacedDigit()).foregroundStyle(P.text2) }
+                    Text("How long a confirmation waits. If you don't choose Now, Glide does not do it.").font(.caption).foregroundStyle(.secondary)
                 }
             }
             Toggle(isOn: $state.driveConsent) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Allow Drive mode")
-                    Text("Drive uses your real mouse and keyboard. Press Esc twice to stop.").font(T.callout).foregroundStyle(P.ink2)
+                    Text("Drive uses your real mouse and keyboard. Press Esc twice to stop.").font(.caption).foregroundStyle(.secondary)
                 }
             }
-            LabeledContent("Stop") { Text("Esc twice, always on").foregroundStyle(P.ink2) }
+            LabeledContent("Stop") { Text("Esc twice, always on").foregroundStyle(P.text2) }
             VStack(alignment: .leading, spacing: 4) {
                 Picker("Pointer tolerance", selection: $state.pointerTolerance) {
                     ForEach(PointerTolerance.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                Text(state.pointerTolerance.note + " Used in Drive and Dry-run.").font(T.callout).foregroundStyle(P.ink2)
+                Text(state.pointerTolerance.note + " Used in Drive and Dry-run.").font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -162,13 +247,13 @@ struct SettingsView: View {
                 }
             }
             if let note = state.brainNote {
-                Text(note).font(T.callout).foregroundStyle(P.ink2).textSelection(.enabled)
+                Text(note).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             }
             Toggle(isOn: $state.autoStartBrain) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Start the brain automatically")
                     Text("When nothing answers at a local brain URL, Glide starts one with your model and keys.")
-                        .font(T.callout).foregroundStyle(P.ink2)
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
             LabeledContent("Provider and model") {
@@ -192,15 +277,15 @@ struct SettingsView: View {
     var statusDot: some View {
         let (text, color): (String, Color) = {
             switch state.status {
-            case .connected: return ("Connected", P.landed)
-            case .connecting: return ("Connecting", P.hold)
-            case .unreachable: return ("Not reachable", P.cutaway)
-            case .off: return ("Not connected", P.ink3)
+            case .connected: return ("Connected", P.success)
+            case .connecting: return ("Connecting", P.waiting)
+            case .unreachable: return ("Not reachable", P.danger)
+            case .off: return ("Not connected", P.text3)
             }
         }()
         return HStack(spacing: 5) {
             Circle().fill(color).frame(width: 6, height: 6)
-            Text(text).font(T.caption).foregroundStyle(P.ink2)
+            Text(text).font(T.caption).foregroundStyle(P.text2)
         }
     }
 
@@ -233,7 +318,7 @@ struct SettingsView: View {
                 }
                 if keyDraft.saveFailed { Text("Could not save to Keychain. Try again.").foregroundStyle(.red) }
                 Text("Keys stay in your login Keychain. Glide hands the selected model's key (and the OpenAI key, for voice) only to the brain it starts on this Mac, as that process's environment: never over the network, never to files or logs. Saving a key or changing the model restarts that brain. A brain you start yourself, or a remote one, uses its own environment.")
-                    .font(T.callout).foregroundStyle(P.ink2)
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -253,23 +338,23 @@ struct SettingsView: View {
                         ForEach(Self.appChoices(state.privateApp), id: \.self) { Text($0).tag($0) }
                     }
                 }
-                Text(state.sendingText + ".").font(T.callout).foregroundStyle(P.ink2)
+                Text(state.sendingText + ".").font(.caption).foregroundStyle(.secondary)
                 Text(state.captureMode == .screen
                      ? "Every window on the display you are using streams to the model while Glide runs, plus your voice and the text of the app you are using."
                      : "Only that app's windows are sent; everything else is blacked out, and Glide reads and acts in that app only.")
-                    .font(T.callout).foregroundStyle(P.ink2)
+                    .font(.caption).foregroundStyle(.secondary)
                 if state.companion.memoryEnabled {
                     Text(state.shownRecipients.isEmpty ? Disclosure.memoryLocal : Disclosure.memorySent)
-                        .font(T.callout).foregroundStyle(P.ink2)
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 if appNotes.answer.enabled, !appNotes.answer.apps.isEmpty {
                     Text(Disclosure.appNotesLine(recipient: state.notesRecipient))
-                        .font(T.callout).foregroundStyle(P.ink2)
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
             Section(header: FormHeader("What the model sees")) {
                 Toggle("Let the model see Glide", isOn: $state.letModelSeeFreefall)
-                Text("Off: the buddy, pills and popover are hidden from screen capture.").font(T.callout).foregroundStyle(P.ink2)
+                Text("Off: the buddy, pills and popover are hidden from screen capture.").font(.caption).foregroundStyle(.secondary)
             }
             memorySection
             appNotesSection
@@ -282,10 +367,10 @@ struct SettingsView: View {
                     PermissionsModel.open("Privacy_Accessibility")
                 }
                 if let note = ControlPermission.note() {
-                    Text(note).font(T.callout).foregroundStyle(P.ink2)
+                    Text(note).font(.caption).foregroundStyle(.secondary)
                 }
                 if let stale = InputReadiness.staleGrantNote(granted) {
-                    Text(stale).font(T.callout).foregroundStyle(P.ink2)
+                    Text(stale).font(.caption).foregroundStyle(.secondary)
                 }
                 permissionRow("Microphone", mic.status == .authorized,
                               button: mic.status == .notDetermined ? "Allow" : "Open") {
@@ -310,7 +395,7 @@ struct SettingsView: View {
     func permissionRow(_ name: String, _ ok: Bool, button: String = "Open", action: @escaping () -> Void) -> some View {
         LabeledContent(name) {
             HStack {
-                Image(systemName: ok ? "checkmark.circle.fill" : "circle").foregroundStyle(ok ? P.landed : P.ink3)
+                Image(systemName: ok ? "checkmark.circle.fill" : "circle").foregroundStyle(ok ? P.success : P.text3)
                 Button(button, action: action)
             }
         }
@@ -331,7 +416,7 @@ struct SettingsView: View {
                         state.companion.open = s
                     }
                 }
-                if let note = state.openShortcutNote { Text(note).font(T.callout).foregroundStyle(P.cutaway) }
+                if let note = state.openShortcutNote { Text(note).font(T.callout).foregroundStyle(P.danger) }
                 LabeledContent("Stop everything") { Keycap(text: "Esc Esc") }
                 LabeledContent("Also stop with") {
                     ShortcutRecorder(current: state.companion.stop, others: [state.companion.talk, state.companion.open],
@@ -340,9 +425,9 @@ struct SettingsView: View {
                     }
                 }
                 LabeledContent("Confirm / cancel") { HStack { Keycap(text: "Return"); Keycap(text: "Esc") } }
-                if let note = state.shortcutNote { Text(note).font(T.callout).foregroundStyle(P.cutaway) }
+                if let note = state.shortcutNote { Text(note).font(T.callout).foregroundStyle(P.danger) }
                 Text("Esc twice always stops everything and cannot be changed. Shortcuts macOS already uses (Spotlight, screenshots, app switching and others) are refused.")
-                    .font(T.callout).foregroundStyle(P.ink2)
+                    .font(.caption).foregroundStyle(.secondary)
                 if state.companion.talk != .defaultTalk {
                     Button("Restore ⌃Space") { state.companion.talk = .defaultTalk }.buttonStyle(LinkButton())
                 }
@@ -352,9 +437,44 @@ struct SettingsView: View {
 
     @ViewState var microphoneList: [AudioInputDevice] = []
 
+    var handsFreeOn: Bool { LiveProviders.isHandsFree(LiveProviders.forApp(state.liveProvider)) }
+
     var voice: some View {
         Form {
-            Section(header: FormHeader("Voice")) {
+            Section(header: FormHeader("Hands-free")) {
+                Toggle(isOn: Binding(get: { state.live }, set: { state.setLive($0) })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(handsFreeOn ? "Listen for the wake word" : "Live mode")
+                        Text("Also in the Task menu (\u{2318}L) and the command box.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                LabeledContent("Wake word") {
+                    WakeWordField(state: state).labelsHidden().textFieldStyle(.roundedBorder).frame(width: 180)
+                }
+                .disabled(!handsFreeOn)
+                Picker("Always-on listening", selection: Binding(get: { LiveProviders.forApp(state.liveProvider) },
+                                                                  set: { state.endLive(notify: true); state.liveProvider = $0 })) {
+                    Text("Hands-free on this Mac (free)").tag(LiveProviders.handsFree)
+                    Text("Gemini Live (paid, cloud)").tag(LiveProviders.cloud)
+                }
+                Text(handsFreeOn
+                     ? "Start a sentence with \u{201C}\(state.wakeName)\u{201D}: \u{201C}\(state.wakeName), open Safari.\u{201D} Speech is turned into text on this Mac by the model in Speech recognition; anything that does not start with \u{201C}\(state.wakeName)\u{201D} is dropped there and never sent. Say \u{201C}\(state.wakeName), stop\u{201D} to stop. A name you rarely say, with two or more syllables, works best."
+                     : "Gemini Live streams your voice and the screen to Google while it is on, and Google bills it per minute with your Gemini key. The wake word is for hands-free only.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            SpeechRecognitionSection(state: state)
+            Section(header: FormHeader("Language")) {
+                Picker("Language", selection: Binding(get: { state.voiceLanguage }, set: { code in
+                    state.voiceLanguage = code
+                    state.brainSettingsChanged()
+                })) {
+                    ForEach(BrainLaunch.Voice.languages, id: \.code) { Text($0.name).tag($0.code) }
+                }
+                Text("The language you speak. It goes to speech to text and tells the model how to read your request.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section(header: FormHeader("Microphone")) {
                 Picker("Microphone", selection: Binding(get: { state.companion.microphoneUID ?? "" },
                                                         set: { state.companion.microphoneUID = $0.isEmpty ? nil : $0 })) {
                     Text("System default").tag("")
@@ -363,53 +483,15 @@ struct SettingsView: View {
                         Text("Not connected (system default)").tag(uid)
                     }
                 }
-                LabeledContent("Format") { Text("24 kHz mono, 40 ms chunks").font(T.mono).foregroundStyle(P.ink2) }
-                Text("The microphone opens while you hold the talk keys, and stays open while Live is on. A chosen microphone that is unplugged falls back to the system default.")
-                    .font(T.callout).foregroundStyle(P.ink2)
+                Text("It opens while you hold the talk keys, and stays open while hands-free is on. An unplugged microphone falls back to the system default. Permission: Settings > Privacy.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            Section(header: FormHeader("Hands-free")) {
-                Picker("Always-on listening", selection: Binding(get: { LiveProviders.forApp(state.liveProvider) },
-                                                                  set: { state.endLive(notify: true); state.liveProvider = $0 })) {
-                    Text("Hands-free on this Mac (free)").tag(LiveProviders.handsFree)
-                    Text("Gemini Live (paid, cloud)").tag(LiveProviders.cloud)
-                }
-                if LiveProviders.isHandsFree(LiveProviders.forApp(state.liveProvider)) {
-                    WakeWordField(state: state)
-                }
-                Text(LiveProviders.isHandsFree(LiveProviders.forApp(state.liveProvider))
-                     ? "Turn it on in the menu, then start a sentence with \u{201C}\(state.wakeName)\u{201D}: \u{201C}\(state.wakeName), open Safari.\u{201D} Speech is turned into text on this Mac by the model picked in Speech recognition; anything that does not start with \u{201C}\(state.wakeName)\u{201D} is dropped there and never sent. Say \u{201C}\(state.wakeName), stop\u{201D} to stop. A name you rarely say, with two or more syllables, works best."
-                     : "Gemini Live streams your voice and the screen to Google while it is on, and Google bills it per minute with your Gemini key.")
-                    .font(T.callout).foregroundStyle(P.ink2)
-            }
-            Section(header: FormHeader("Speech to text")) {
-                Toggle(isOn: Binding(get: { state.voiceLocal }, set: { on in state.setVoiceLocal(on) })) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Voice stays on this Mac")
-                        Text("Your speech is turned into text by a Whisper server on this Mac (\(BrainLaunch.Voice.localURL)), never sent to a cloud service. The text of your request still goes to the model you picked. Live mode stays off while this is on, because it streams your voice to its model. Set up the server once: the README section Voice that stays on your Mac.")
-                            .font(T.callout).foregroundStyle(P.ink2)
-                        if let m = LocalSpeechModel.named(state.speechModel) {
-                            // The model wins over this switch, so off here does not mean Live can start.
-                            Text("\(m.name) is picked below, in Speech recognition. Live mode stays off while it is, even with this switch off.")
-                                .font(T.callout).foregroundStyle(P.ink2)
-                        }
-                    }
-                }
-                Picker("Language", selection: Binding(get: { state.voiceLanguage }, set: { code in
-                    state.voiceLanguage = code
-                    state.brainSettingsChanged()
-                })) {
-                    ForEach(BrainLaunch.Voice.languages, id: \.code) { Text($0.name).tag($0.code) }
-                }
-                Text("The language you speak. It goes to speech to text and tells the model how to read your request. Applies to the brain Glide starts.")
-                    .font(T.callout).foregroundStyle(P.ink2)
-            }
-            SpeechRecognitionSection(state: state)
             Section(header: FormHeader("Spoken replies")) {
                 Toggle(isOn: $state.voiceOn) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Speak replies")
                         Text("Off by default. Answers are always written on screen; this reads them out loud too.")
-                            .font(T.callout).foregroundStyle(P.ink2)
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Picker("Voice engine", selection: $state.voiceEngine) {
@@ -430,14 +512,14 @@ struct SettingsView: View {
                 HStack {
                     Text("Rate").accessibilityHidden(true)
                     Spacer()
-                    Text("Slow").font(T.caption).foregroundStyle(P.ink3)
+                    Text("Slow").font(T.caption).foregroundStyle(P.text3)
                     Slider(value: $state.voiceRate, in: 0...1).frame(width: 150)
                         .accessibilityLabel("Speech rate")
-                    Text("Fast").font(T.caption).foregroundStyle(P.ink3)
+                    Text("Fast").font(T.caption).foregroundStyle(P.text3)
                 }
                 .disabled(!state.voiceOn)
                 LabeledContent("Test") {
-                    Button("Play a test reply") { state.playTestReply() }
+                    Button("Play a Test Reply") { state.playTestReply() }
                         .accessibilityHint("Speaks one sample line in the chosen voice. No microphone needed.")
                 }
                 .disabled(!state.voiceOn)
@@ -446,7 +528,16 @@ struct SettingsView: View {
                      : (KeychainStore.has(account: "OPENAI_API_KEY")
                         ? "Each reply's text goes to OpenAI with your OpenAI key and plays as it streams. The talk keys or Esc stop it at once."
                         : "Needs an OpenAI key (Settings > Models). Until then replies are spoken on this Mac."))
-                    .font(T.callout).foregroundStyle(P.ink2)
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section(header: FormHeader("Advanced")) {
+                Toggle(isOn: Binding(get: { state.voiceLocal }, set: { on in state.setVoiceLocal(on) })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Use my own Whisper server")
+                        Text("Sends the talk keys' speech to a Whisper server you run on this Mac (\(BrainLaunch.Voice.localURL)) instead of the cloud. Not needed with a model in Speech recognition. Set it up with the README section Voice that stays on your Mac.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
             }
         }
         .onAppear { microphoneList = state.microphones.inputDevices() }
@@ -455,26 +546,12 @@ struct SettingsView: View {
     @ViewState var launchAtLogin = false
     @ViewState var launchNote: String?
 
-    var startupSection: some View {
-        Section(header: FormHeader("Startup")) {
-            Toggle("Open Glide at login", isOn: Binding(get: { launchAtLogin }, set: { on in
-                state.loginItem.set(on)
-                launchAtLogin = state.loginItem.isOn
-                launchNote = state.loginItem.note
-            }))
-            if let launchNote { Text(launchNote).font(T.callout).foregroundStyle(P.ink2) }
-            Toggle(isOn: $state.updateDaily) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Check for updates once a day")
-                    Text("Asks GitHub for a newer signed release and only tells you; nothing downloads without your OK. Off: Glide checks only when you pick Check for Updates in the menu-bar icon's right-click menu.")
-                        .font(T.callout).foregroundStyle(P.ink2)
-                }
-            }
-        }
-        .onAppear {
+    var startupToggle: some View {
+        Toggle("Open Glide at login", isOn: Binding(get: { launchAtLogin }, set: { on in
+            state.loginItem.set(on)
             launchAtLogin = state.loginItem.isOn
             launchNote = state.loginItem.note
-        }
+        }))
     }
 
     @ViewState var memoryContents = MemoryStore.Contents()
@@ -485,11 +562,11 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Remember my recent tasks and preferences")
                     Text("Kept only on this Mac in ~/.freefall/memory.json (readable by you alone). A short summary goes to the model you picked with each request, so it plans with your context. Nothing else leaves the Mac.")
-                        .font(T.callout).foregroundStyle(P.ink2)
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
             if memoryContents.isEmpty {
-                Text("Nothing remembered yet.").font(T.callout).foregroundStyle(P.ink3)
+                Text("Nothing remembered yet.").font(T.callout).foregroundStyle(P.text3)
             } else {
                 ForEach(memoryContents.preferences) { e in
                     LabeledContent("Preference") { Text(e.text).font(T.callout).lineLimit(2).textSelection(.enabled) }
@@ -512,11 +589,11 @@ struct SettingsView: View {
     var appNotesSection: some View {
         Section(header: FormHeader("Notes for one app")) {
             Text("Instructions the model follows in one app only, such as how to sign emails in your mail app. An app's notes are sent only with requests while that app is the one Glide works in or the one in front, never for other apps. They never turn confirmations off.")
-                .font(T.callout).foregroundStyle(P.ink2)
-            Text(Disclosure.appNotesLine(recipient: state.notesRecipient)).font(T.callout).foregroundStyle(P.ink2)
+                .font(.caption).foregroundStyle(.secondary)
+            Text(Disclosure.appNotesLine(recipient: state.notesRecipient)).font(.caption).foregroundStyle(.secondary)
             if !appNotes.answer.enabled {
                 Text("Notes are off in the brain's config (app_notes = false), so none are sent.")
-                    .font(T.callout).foregroundStyle(P.ink3)
+                    .font(T.callout).foregroundStyle(P.text3)
             }
             ForEach(appNotes.answer.appNames, id: \.self) { app in
                 LabeledContent(app) {
@@ -560,32 +637,6 @@ struct SettingsView: View {
         .onAppear {
             appNotes.refreshChoices()
             appNotes.refresh()
-        }
-    }
-
-    var about: some View {
-        Form {
-            Section {
-                HStack(spacing: 12) {
-                    DropMark(size: 36)
-                    VStack(alignment: .leading) {
-                        Text("Glide").font(T.title)
-                        Text("Version \(Glide.version). Open source, model-agnostic.").font(T.callout).foregroundStyle(P.ink2)
-                    }
-                }
-            }
-            Section(header: FormHeader("Credits")) {
-                // Required by the MIT License of the project Glide is built on.
-                Text("Glide is built on Freefall, open-source software under the MIT License. Copyright (c) 2026 Freefall contributors. Glide's changes: Copyright (c) 2026 badsoorat, under the same MIT License. The full license ships inside the app (Contents/Resources/LICENSE.txt).")
-                    .font(T.callout).foregroundStyle(P.ink2)
-            }
-            Section(header: FormHeader("Something not working?")) {
-                HStack {
-                    Button("Copy a report") { reportNote = state.pasteboard.write(state.diagnosticReport()) ? "Copied" : "Could not copy" }
-                    if let reportNote { Text(reportNote).font(T.caption).foregroundStyle(P.ink2) }
-                }
-                Text(DiagnosticReport.contents).font(T.callout).foregroundStyle(P.ink2)
-            }
         }
     }
 }

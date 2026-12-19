@@ -206,6 +206,14 @@ public final class ClientSession {
         return (win, owner.map { SecureFields.rects(pid: $0) } ?? [])
     }
 
+    /// The control under a point Glide is about to act on (global points),
+    /// for the amber outline while it asks; nil when there is no single
+    /// control there. Read on `axWork`. Tests replace it.
+    public var targetLookup: (_ at: CGPoint) -> CGRect? = { p in
+        guard AXPermission.trusted, let n = AXNode.systemWide.element(at: p), let f = n.frame else { return nil }
+        return TargetOutline.fits(f, role: n.role, point: p) ? f : nil
+    }
+
     public init(config: SessionConfig, overlay: OverlayController? = nil) {
         self.config = config
         confirmCountdown = config.confirmCountdown
@@ -911,6 +919,9 @@ public final class ClientSession {
                     halt(nack: nil)
                 }
                 overlay?.model.setLabel(Self.shownLabel(l.label, microphoneOpen: microphoneCapturing), detail: l.detail)
+                if let p = l.progress, overlay?.model.state == .working {
+                    overlay?.model.stepProgress = .init(index: p.index, total: p.total)
+                }
                 events.label(l)
             }
         case EventType.commands:
@@ -999,6 +1010,11 @@ public final class ClientSession {
         guard !takeoverPending, !stopped, config.flyToTargets, let o = overlay,
               let p = Self.previewPoint(s, mapping: s.frame_seq.flatMap { frames[$0] } ?? latest) else { return }
         o.model.preview(to: p)
+        let lookup = targetLookup
+        axWork.async {
+            guard let r = lookup(p) else { return }
+            DispatchQueue.main.async { o.model.outlineTarget(r, at: p) }
+        }
     }
 
     /// The global point a `computer.safety.started` target names, or nil.
@@ -1033,7 +1049,7 @@ public final class ClientSession {
         let w = i.params["w"]?.double ?? i.params["r"].map { ($0.double ?? 10) * 2 } ?? 40
         let h = i.params["h"]?.double ?? w
         let a = m.toGlobal(x, y), b = m.toGlobal(x + w, y + h)
-        let color = Theme.Palette.canopy
+        let color = Theme.Palette.accent
         o.model.draw(.init(shape: i.shape, rect: CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y), color: color,
                            until: BuddyModel.now + Double(i.ttl_ms ?? 1200) / 1000, text: i.params["text"]?.string,
                            clip: inkClip(m)))
@@ -1100,6 +1116,7 @@ public final class ClientSession {
         case "point":
             guard let p = mark.point else { return }
             o.model.point(to: p)
+            if let label = mark.label { o.model.guideStep(label) }  // the steps card: this one is current
             var below = p.y + 34  // under the companion, which lands on the point
             if let r = mark.rect, r.width > 2, r.height > 2 {  // an element: outline it too
                 try? store.add(DrawItem(spec: DrawSpec(shape: .box), place: DrawPlacement(rect: r.insetBy(dx: -4, dy: -4)), start: now))
@@ -1230,6 +1247,9 @@ public final class ClientSession {
             finish(cmd, ExecOutcome(ok: false, error: "bad_command: \(reason)", via: "none"))
             return
         }
+        // The capsule says what this line does ("Pressing Search"), not just "Working".
+        let elementName = cmd.element.flatMap { tables.lookup(table: $0.table, n: $0.n)?.snapshot.name }
+        if let words = StepWords.doing(command, element: elementName) { overlay?.model.doing(words) }
         if command.element != nil {
             runElement(cmd, command, backend: backend, ticket: ticket)
             return
